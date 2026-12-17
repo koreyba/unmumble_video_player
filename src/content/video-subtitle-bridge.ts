@@ -2,6 +2,7 @@ import {
   buildSurroundingContext,
   type ContextCueItem,
 } from "../domain/subtitles/context-window";
+import { recordObservedDomCue } from "../domain/subtitles/observed-cues";
 import { collapseSubtitleContext, sanitizeSubtitleText } from "../domain/subtitles/sanitize";
 import type { TimedSubtitleCue } from "../domain/subtitles/vtt-parser";
 import {
@@ -214,6 +215,8 @@ export function setNativeCueSuppressed(doc: Document, suppressed: boolean): void
     }
     .plyr__captions,
     .vjs-text-track-display,
+    pjsdiv[id$="_subtitle"],
+    [id^="pjs_"][id$="_subtitle"],
     [${CAPTION_SUPPRESSED_ATTR}="true"] {
       opacity: 0 !important;
       visibility: hidden !important;
@@ -245,6 +248,7 @@ export class VideoSubtitleBridge {
   private readonly listeners = new Set<CueListener>();
   private readonly attachedTracks = new Set<TextTrack>();
   private localCues: readonly TimedSubtitleCue[] | null = null;
+  private observedDomCues: ContextCueItem[] = [];
   private lastActiveTrack: TextTrack | null = null;
   private discoveredCaptionEl: HTMLElement | null = null;
   private observedRoot: HTMLElement | null = null;
@@ -261,6 +265,7 @@ export class VideoSubtitleBridge {
     this.video.textTracks.addEventListener("change", this.handleTracksChanged);
     this.video.addEventListener("timeupdate", this.scheduleRefresh);
     this.video.addEventListener("seeked", this.scheduleRefresh);
+    this.video.addEventListener("emptied", this.handleMediaEmptied);
   }
 
   subscribe(listener: CueListener): () => void {
@@ -344,6 +349,10 @@ export class VideoSubtitleBridge {
       return readTrackOrderedCues(hiddenSubtitleTracks[0]);
     }
 
+    if (this.observedDomCues.length > 0) {
+      return this.observedDomCues;
+    }
+
     return [];
   }
 
@@ -357,6 +366,7 @@ export class VideoSubtitleBridge {
     this.video.textTracks.removeEventListener("change", this.handleTracksChanged);
     this.video.removeEventListener("timeupdate", this.scheduleRefresh);
     this.video.removeEventListener("seeked", this.scheduleRefresh);
+    this.video.removeEventListener("emptied", this.handleMediaEmptied);
 
     this.domObserver?.disconnect();
     this.domObserver = null;
@@ -386,6 +396,12 @@ export class VideoSubtitleBridge {
 
   private readonly handleTracksChanged = (): void => {
     this.bindTrackListeners();
+    this.scheduleRefresh();
+  };
+
+  private readonly handleMediaEmptied = (): void => {
+    this.observedDomCues = [];
+    this.lastActiveTrack = null;
     this.scheduleRefresh();
   };
 
@@ -490,14 +506,22 @@ export class VideoSubtitleBridge {
       }
     }
 
-    // Priority 3: DOM-only fallback when custom player renders captions without video.textTracks
+    // Priority 3: DOM-only fallback when custom player (e.g. PlayerJS) renders captions
+    // directly into DOM elements without exposing cues on video.textTracks.
     if (knownDomText) {
+      const recorded = recordObservedDomCue(
+        this.observedDomCues,
+        knownDomText,
+        this.video.currentTime,
+      );
+      this.observedDomCues = recorded.cues;
+      const surroundingContext =
+        buildSurroundingContext(this.observedDomCues, recorded.index, recorded.index) ||
+        collapseSubtitleContext(sanitizeSubtitleText(knownDomText));
       return {
         text: knownDomText,
-        surroundingContext: collapseSubtitleContext(sanitizeSubtitleText(knownDomText)),
-        startTime: Number.isFinite(this.video.currentTime)
-          ? this.video.currentTime
-          : null,
+        surroundingContext,
+        startTime: recorded.cue.startTime,
       };
     }
 

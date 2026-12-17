@@ -2,9 +2,11 @@ import { collapseSubtitleContext, sanitizeSubtitleText } from "../domain/subtitl
 
 export const CAPTION_SUPPRESSED_ATTR = "data-unmumble-suppressed-caption";
 const OVERLAY_HOST_SELECTOR = "[data-unmumble-overlay-host]";
-const PLAYER_ROOT_SELECTOR = ".plyr, .video-js";
+const PLAYER_ROOT_SELECTOR = '.plyr, .video-js, [id^="oframe"]';
 
 const DOM_CAPTION_SELECTORS: readonly string[] = [
+  'pjsdiv[id$="_subtitle"]',
+  '[id^="pjs_"][id$="_subtitle"]',
   ".plyr__captions .plyr__caption",
   ".plyr__caption",
   ".vjs-text-track-cue",
@@ -39,12 +41,24 @@ export interface DiscoveredCaptionMatch {
   readonly text: string;
 }
 
+function findOutermostPjsRoot(video: HTMLVideoElement): HTMLElement | null {
+  let current = video.closest<HTMLElement>("pjsdiv");
+  if (!current) return null;
+  while (current.parentElement && current.parentElement.tagName === "PJSDIV") {
+    current = current.parentElement;
+  }
+  return current.parentElement && current.parentElement !== video.ownerDocument.body
+    ? current.parentElement
+    : current;
+}
+
 /**
- * Resolves the outer player wrapper (e.g. `.plyr` or `.video-js`) when present so
- * overlays mount above player wrappers that create their own stacking/overflow contexts.
+ * Resolves the outer player wrapper (e.g. `.plyr`, `.video-js`, or PlayerJS
+ * `#oframe*` / outermost `<pjsdiv>`) when present so overlays mount above
+ * player wrappers that create their own stacking/overflow contexts.
  */
 export function resolvePlayerRoot(video: HTMLVideoElement): HTMLElement | null {
-  return video.closest<HTMLElement>(PLAYER_ROOT_SELECTOR);
+  return video.closest<HTMLElement>(PLAYER_ROOT_SELECTOR) ?? findOutermostPjsRoot(video);
 }
 
 /**
@@ -119,7 +133,7 @@ export function readElementLinesWithBreaks(element: HTMLElement): string {
  * (such as Plyr's `.plyr__caption` or Video.js `.vjs-text-track-cue`).
  */
 export function readDomCaptionText(video: HTMLVideoElement): string {
-  const searchRoot = resolvePlayerRoot(video) ?? video.parentElement;
+  const searchRoot = resolvePlayerRoot(video) ?? resolveCaptionSearchRoot(video);
   if (!searchRoot) return "";
 
   for (const selector of DOM_CAPTION_SELECTORS) {

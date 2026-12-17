@@ -324,4 +324,73 @@ describe("Plyr / second-player bridge integration", () => {
     expect(seen).toEqual([null]);
     bridge.destroy();
   });
+
+  it("supports PlayerJS (<pjsdiv id='pjs_*_subtitle'>), suppresses native captions, and records timeline cues for navigation and context", () => {
+    document.body.innerHTML = `
+      <div id="cdnplayer">
+        <div id="oframecdnplayer">
+          <pjsdiv>
+            <pjsdiv><video></video></pjsdiv>
+            <pjsdiv id="pjs_cdnplayer_subtitle" style="position: absolute;">
+              <span>Twenty-six across is MCM.</span>
+            </pjsdiv>
+          </pjsdiv>
+        </div>
+      </div>
+    `;
+
+    const oframe = document.getElementById("oframecdnplayer");
+    const video = document.querySelector<HTMLVideoElement>("video");
+    const subEl = document.getElementById("pjs_cdnplayer_subtitle");
+    if (!oframe || !video || !subEl) throw new Error("Expected PlayerJS elements");
+
+    let currentTime = 14.2;
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      get: () => currentTime,
+    });
+    attachFakeTracks(video, []);
+
+    setNativeCueSuppressed(document, true);
+    const style = document.getElementById("unmumble-hide-native-cue");
+    expect(style?.textContent).toContain('pjsdiv[id$="_subtitle"]');
+    expect(resolvePlayerRoot(video)).toBe(oframe);
+    expect(readDomCaptionText(video)).toBe("Twenty-six across is MCM.");
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<{ text: string; context: string; startTime: number | null } | null> = [];
+    bridge.subscribe((cue) =>
+      seen.push(
+        cue
+          ? { text: cue.text, context: cue.surroundingContext, startTime: cue.startTime }
+          : null,
+      ),
+    );
+
+    expect(seen[0]).toEqual({
+      text: "Twenty-six across is MCM.",
+      context: "Twenty-six across is MCM.",
+      startTime: 14.2,
+    });
+    expect(bridge.getOrderedCues()).toHaveLength(1);
+
+    // Next PlayerJS line appears at 17.0s -> recorded in timeline with previous line as context
+    currentTime = 17.0;
+    subEl.innerHTML = "<span>That's Roman numerals.</span>";
+    const secondSeen: Array<{ text: string; context: string } | null> = [];
+    bridge.subscribe((cue) =>
+      secondSeen.push(cue ? { text: cue.text, context: cue.surroundingContext } : null),
+    );
+
+    expect(secondSeen[0]).toEqual({
+      text: "That's Roman numerals.",
+      context: "Twenty-six across is MCM. That's Roman numerals.",
+    });
+    expect(bridge.getOrderedCues().map((c) => c.text)).toEqual([
+      "Twenty-six across is MCM.",
+      "That's Roman numerals.",
+    ]);
+
+    bridge.destroy();
+  });
 });
