@@ -1,0 +1,32 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Write all OpenSpec artifacts in English.
+  Designs, specs, and tasks must cover both macOS and Windows desktop builds from a single codebase.
+  Unmumble integration must use the existing production endpoints at https://unmumble.online (OAuth 2.1 with PKCE and loopback redirect + Streamable HTTP JSON-RPC at /mcp) without requiring changes to the Unmumble backend.
+  Secrets (DeepL API key, Unmumble OAuth access/refresh tokens) must be stored in OS-native secure credential storage, never in plain-text localStorage or unencrypted files.
+
+  Architectural and code quality principles:
+  - Strict Single Responsibility Principle (SRP): cleanly separate presentation components, application state/controllers, domain logic (pure functions), and external adapters (libmpv playback, DeepL HTTP, Unmumble OAuth/MCP, OS credential store, file/subtitle I/O).
+  - UI components must never call raw Tauri IPC commands or HTTP fetch directly; all side effects go through typed adapter interfaces and domain services.
+  - Extensible ports-and-adapters boundaries: define clean interfaces (e.g., PlaybackEngine, TranslationProvider, VocabularyProvider, SecretStore, SubtitleParser) so providers or features can be added without modifying unrelated modules.
+  - Small, focused functions and modules: keep functions short and single-purpose, keep Tauri Rust command handlers thin (delegating to dedicated Rust modules), enforce strict TypeScript (no `any`), and keep domain/parsing logic pure and unit-testable without native runtime dependencies.
+  - Cinema-first visual design: minimalist dark player chrome that auto-hides during playback, high-contrast legible interactive subtitles, calm Unmumble-aligned styling, non-intrusive popovers anchored to the active selection, and first-class keyboard shortcuts.
+
+rules:
+  proposal:
+    - Always state explicitly what is out of scope.
+  design:
+    - Explicitly document module boundaries, dependency direction, and ports/adapters interfaces.
+    - Explain how pure domain logic is isolated for unit testing across both TypeScript and Rust.
+  tasks:
+    - Keep tasks concrete, verifiable, and ordered so each phase can be tested incrementally.
+    - Include unit tests for pure domain logic (subtitle parsing/tokenization, selection normalization, protocol/API clients) alongside UI/integration tasks.
+
+operations:
+  apply:
+    guidance:
+      - Enforce SRP, small focused functions, and strict typing (no `any`) across all new TypeScript and Rust modules.
+      - Keep UI components thin and free of direct IPC or HTTP calls.
+      - Verify builds and unit tests before marking tasks complete.
