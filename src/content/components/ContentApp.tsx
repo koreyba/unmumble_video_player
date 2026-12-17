@@ -12,7 +12,7 @@ export function ContentApp({ bridge }: ContentAppProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const overlay = useContentOverlay(bridge);
 
-  if (!overlay.preferences.enabled) {
+  if (!overlay.isActiveOnSite) {
     return null;
   }
 

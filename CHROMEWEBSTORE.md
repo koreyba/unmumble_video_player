@@ -22,13 +22,13 @@ Customize subtitle appearance to fit any video: proportional font size (14–64p
 Upload your own local .srt or .vtt subtitle file when a video does not include captions.
 
 How to use:
-1. Open a webpage with a video and click the Unmumble icon in the Chrome toolbar.
-2. Click "Enable on this site" (or "All sites" if the site uses an embedded video player).
-3. Enter your DeepL API key (Free or Pro) and sign in to unmumble.online.
-4. Click or drag across any words in the subtitles to translate and save them to your vocabulary.
+1. Click the Unmumble icon in the Chrome toolbar, enter your DeepL API key (Free or Pro), and sign in to unmumble.online.
+2. Open any webpage with an HTML5 video and enable subtitles in the player (or upload a local .srt/.vtt file).
+3. Click or drag across any words in the subtitles to translate and save them to your vocabulary.
+4. Use the "This site" toggle in the popup anytime to disable or re-enable subtitles on a specific website, or click "Enable all" to restore all muted sites.
 
 Privacy and permissions:
-The extension only activates on websites where you explicitly grant access, and you can revoke access anytime from the popup. Your DeepL API key and appearance preferences stay stored locally on your device. No analytics, tracking, or browsing history are collected.
+The extension activates only when an HTML5 video with subtitles is present on a webpage and can be toggled off globally or per site from the popup. Your DeepL API key, muted sites list, and appearance preferences stay stored locally on your device. No analytics, tracking, or browsing history are collected.
 
 Support and feedback:
 Visit https://unmumble.online or open an issue at https://github.com/koreyba/unmumble_video_player/issues.
@@ -62,13 +62,12 @@ Use neutral, copyright-free sample video (for example, Blender Open Movies such 
 
 | Permission | Type | Justification |
 |------------|------|---------------|
-| `storage` | permissions | Stores the user's subtitle display preferences (font size, backdrop opacity, text color, width, position, Freeze position, auto-pause, target translation language) and their user-supplied DeepL API key locally on the device (`chrome.storage.local`). |
-| `activeTab` | permissions | Reads the active tab's origin when the user opens the extension popup so the popup can offer a one-click "Enable on this site" button and immediately activate subtitles on the current tab without requiring a page reload. |
-| `scripting` | permissions | Dynamically registers and injects the interactive subtitle overlay script exclusively on websites for which the user has explicitly granted optional host permission, and immediately unregisters it if the user revokes access. |
+| `storage` | permissions | Stores the user's subtitle display preferences (font size, backdrop opacity, text color, width, position, Freeze position, auto-pause, target translation language, per-site disabled host list) and their user-supplied DeepL API key locally on the device (`chrome.storage.local`). |
+| `activeTab` | permissions | Reads the active tab's hostname when the user opens the extension popup so the popup can show the per-site "This site" enable/disable toggle for the current website without requiring the broader `tabs` permission. |
 | `https://unmumble.online/*` | host_permissions | Checks the user's existing sign-in status (`GET /api/me`), checks whether a selected phrase is already in the user's vocabulary (`GET /api/phrases`), and saves new words/phrases with their subtitle sentence (`POST /api/phrases`) when the user clicks Save. |
 | `https://api-free.deepl.com/*` | host_permissions | Translates user-selected subtitle words, phrases, or lines in context using the user's own DeepL Free API key when the user clicks a subtitle word or requests a line translation. |
 | `https://api.deepl.com/*` | host_permissions | Translates user-selected subtitle words, phrases, or lines in context using the user's own DeepL Pro API key when the user clicks a subtitle word or requests a line translation. |
-| `https://*/*`, `http://*/*` | optional_host_permissions | Requested only when the user explicitly clicks "Enable on this site" (specific origin) or "All sites" (all HTTP/HTTPS origins, including cross-origin embedded video players) in the extension popup so interactive subtitles can attach to HTML5 `<video>` players on sites of the user's choice. |
+| `https://*/*`, `http://*/*` | content_scripts | Automatically detects HTML5 `<video>` elements (including embedded iframe players such as YouTube, Plyr, Video.js, and PlayerJS) on any website the user watches videos on so interactive subtitles work out of the box without manual site setup. No page data is read or transmitted unless the user clicks a subtitle word. |
 
 ## Privacy & Data Use
 
@@ -118,7 +117,7 @@ Unmumble Subtitle Companion ("the Extension") helps you learn languages from web
 
 ## What Data Is NOT Collected
 
-The Extension does not collect browsing history, analytics, telemetry, advertising identifiers, or passive webpage content. It only runs on websites where you explicitly grant permission.
+The Extension does not collect browsing history, analytics, telemetry, advertising identifiers, or passive webpage content. It only reads active video subtitle text on pages with HTML5 `<video>` players and can be disabled per site or globally at any time.
 
 ## Third-Party Services
 
@@ -172,10 +171,9 @@ Unmumble *(or your developer name)*
 ## Review Notes
 
 ### Reviewer Testing Steps
-1. Install the extension and open any webpage with an HTML5 video that includes WebVTT subtitles (or any HTML5 video and upload a local `.vtt`/`.srt` file via the top-right `+ .srt / .vtt` button).
-2. Click the extension icon in the toolbar and click **Enable on this site** (or **All sites**).
-3. Hover over subtitles to see phrase navigation (`‹` / `›`) and width resize handles, or click/drag across words to open the translation popover.
-4. Provide a DeepL Free/Pro API key in the popup to test live translation, and sign in at `https://unmumble.online` to test saving vocabulary.
+1. Install the extension and open any webpage with an HTML5 video that includes subtitles (for example YouTube with CC enabled, or any HTML5 video with a local `.vtt`/`.srt` file uploaded via the top-right `+ .srt / .vtt` button).
+2. Hover over subtitles to see phrase navigation (`‹` / `›`) and width resize handles, or click/drag across words to open the translation popover.
+3. Open the popup to test the per-site **This site** toggle, **Enable all** reset, subtitle customization controls, DeepL API key entry, and `unmumble.online` sign-in.
 
 ### Pre-Submission Remaining Manual Steps
 1. Publish the Privacy Policy text above at `https://unmumble.online/privacy` (replace `[INSERT YOUR CONTACT EMAIL]`) and verify it returns HTTP 200.

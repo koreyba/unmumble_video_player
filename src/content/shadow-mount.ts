@@ -46,14 +46,21 @@ export interface ShadowMountHandle {
   readonly destroy: () => void;
 }
 
-function resolveOverlayContainer(video: HTMLVideoElement): HTMLElement {
+export function resolveOverlayContainer(video: HTMLVideoElement): HTMLElement {
   const doc = video.ownerDocument;
   const fsElement = doc.fullscreenElement;
+  const playerRoot = resolvePlayerRoot(video);
+
   if (fsElement instanceof HTMLElement && fsElement !== video && fsElement.contains(video)) {
+    // On YouTube, `fullscreenElement` is `<ytd-watch-flexy>` / `<ytd-app>` (the entire
+    // scrollable watch page including comments). Keep mounting inside `playerRoot` when
+    // it is already inside `fullscreenElement` so `inset: 0` matches the video frame.
+    if (playerRoot && fsElement.contains(playerRoot)) {
+      return playerRoot;
+    }
     return fsElement;
   }
 
-  const playerRoot = resolvePlayerRoot(video);
   if (playerRoot) {
     return playerRoot;
   }

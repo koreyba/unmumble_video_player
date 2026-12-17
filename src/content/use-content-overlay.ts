@@ -26,6 +26,7 @@ import { LruTranslationCache } from "../domain/translation/cache";
 import { buildTranslationCacheKey } from "../domain/translation/deepl-routing";
 import type { VocabularySearchMatch } from "../ports/vocabulary-provider";
 import type { ExtensionErrorPayload } from "../shared/messages";
+import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
 import {
   requestOpenUnmumbleLogin,
   requestTranslation,
@@ -139,6 +140,15 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   const video = bridge.getVideo();
 
+  const frameHosts = useMemo(() => {
+    const doc = video.ownerDocument;
+    const win = doc.defaultView ?? window;
+    return collectFrameHosts(win, doc);
+  }, [video.ownerDocument]);
+
+  const isActiveOnSite =
+    preferences.enabled && !isAnyHostDisabled(preferences.disabledHosts, frameHosts);
+
   // Load initial preferences & react to live popup updates
   useEffect(() => {
     let active = true;
@@ -201,11 +211,11 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   }, [bridge]);
 
   useEffect(() => {
-    setNativeCueSuppressed(video.ownerDocument, preferences.enabled);
+    setNativeCueSuppressed(video.ownerDocument, isActiveOnSite);
     return () => {
       setNativeCueSuppressed(video.ownerDocument, false);
     };
-  }, [preferences.enabled, video.ownerDocument]);
+  }, [isActiveOnSite, video.ownerDocument]);
 
   const cue = useMemo<TokenizedSubtitleCue | null>(() => {
     if (!liveCue?.text) return null;
@@ -657,7 +667,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   // ArrowLeft / ArrowRight = previous / next subtitle phrase (when subtitles are active)
   // R = repeat current phrase, S = toggle subtitles, Escape = close popover & resume
   useEffect(() => {
-    if (!preferences.enabled) return;
+    if (!isActiveOnSite) return;
     const doc = video.ownerDocument;
     const win = doc.defaultView ?? window;
 
@@ -735,8 +745,8 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     dismissLookup,
     goToNextCue,
     goToPreviousCue,
+    isActiveOnSite,
     lookup,
-    preferences.enabled,
     repeatCurrentCue,
     video,
   ]);
@@ -748,6 +758,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   return {
     preferences,
+    isActiveOnSite,
     cue,
     subtitlesVisible,
     localFileName,

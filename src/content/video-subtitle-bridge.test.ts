@@ -5,6 +5,7 @@ import {
   readDomCaptionText,
   resolvePlayerRoot,
 } from "./player-caption-dom";
+import { resolveOverlayContainer } from "./shadow-mount";
 import {
   extractActiveCueFromTracks,
   setNativeCueSuppressed,
@@ -439,6 +440,21 @@ describe("Plyr / second-player bridge integration", () => {
     expect(readDomCaptionText(video)).toBe(
       "Hello everyone, welcome back\nto the channel.",
     );
+
+    // Regression guard: when YouTube puts an outer page wrapper (<ytd-watch-flexy>) into
+    // fullscreen, the overlay MUST stay mounted in .html5-video-player (not the full page).
+    const outerWatchPage = document.createElement("div");
+    outerWatchPage.appendChild(ytPlayer);
+    document.body.appendChild(outerWatchPage);
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      value: outerWatchPage,
+    });
+    expect(resolveOverlayContainer(video)).toBe(ytPlayer);
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      value: null,
+    });
 
     const bridge = new VideoSubtitleBridge(video);
     const seen: Array<string | null> = [];

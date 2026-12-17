@@ -4,7 +4,7 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 
 ## Features
 
-- **Opt-In Site Activation:** Enable interactive subtitles only on the websites you choose (per-site or across all video sites including embedded players) with one-click revocation.
+- **Works Everywhere + Per-Site Toggle:** Active by default on all HTML5 video websites (including YouTube, Plyr, Video.js, PlayerJS, and embedded iframe players) with a one-click **This site** toggle and an **Enable all** reset in the popup.
 - **Interactive Subtitle Overlay:** Replaces duplicate native captions with crisp, hoverable word tokens directly over HTML5 `<video>` in both windowed and fullscreen modes.
 - **Words & Multi-Word Phrases:** Click a single word or drag / `Shift+click` across phrases (e.g. phrasal verbs and idioms) — playback auto-pauses and resumes cleanly on dismiss.
 - **Contextual DeepL Translation:** Translates the selected word or phrase using the surrounding subtitle context (quality-optimized DeepL model, auto-routing Free `:fx` and Pro keys) plus optional full-line translation.
@@ -23,9 +23,9 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 3. Enable **Developer mode** (top right).
 4. Click **Load unpacked** and select the `dist/` folder of this repository.
 5. Click the **Unmumble Subtitle Companion** icon in the Chrome toolbar:
-   - Click **Enable on this site** (or **All sites** for sites with embedded video players).
    - Sign in with Google on `unmumble.online` (if not already signed in).
    - Paste your DeepL API key (stored locally only on your device).
+   - Optionally disable specific websites via the **This site** toggle (and restore all anytime via **Enable all**).
 
 ## Package for Chrome Web Store
 

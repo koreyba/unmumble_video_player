@@ -1,38 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
-  extractSiteOriginPattern,
-  filterGrantedSiteOrigins,
-  hasAllSitesAccess,
+  extractNormalizedHost,
+  isAnyHostDisabled,
+  normalizeSiteHost,
+  toggleDisabledHost,
 } from "./site-access";
 
 describe("site-access helpers", () => {
-  it("extracts valid http/https match patterns and rejects internal browser URLs", () => {
-    expect(extractSiteOriginPattern("https://www.youtube.com/watch?v=abc")).toEqual({
-      originPattern: "https://www.youtube.com/*",
-      hostname: "www.youtube.com",
-    });
-    expect(extractSiteOriginPattern("http://localhost:8080/video")).toEqual({
-      originPattern: "http://localhost:8080/*",
-      hostname: "localhost",
-    });
-
-    expect(extractSiteOriginPattern("chrome://extensions")).toBeNull();
-    expect(extractSiteOriginPattern("about:blank")).toBeNull();
-    expect(extractSiteOriginPattern("file:///tmp/video.mp4")).toBeNull();
-    expect(extractSiteOriginPattern(undefined)).toBeNull();
+  it("normalizes hostnames and rejects internal browser URLs", () => {
+    expect(normalizeSiteHost("WWW.YouTube.com")).toBe("youtube.com");
+    expect(extractNormalizedHost("https://www.youtube.com/watch?v=abc")).toBe("youtube.com");
+    expect(extractNormalizedHost("http://localhost:8080/video")).toBe("localhost");
+    expect(extractNormalizedHost("chrome://extensions")).toBeNull();
+    expect(extractNormalizedHost("about:blank")).toBeNull();
+    expect(extractNormalizedHost(undefined)).toBeNull();
   });
 
-  it("filters out built-in API host permissions and detects all-sites access", () => {
-    const origins = [
-      "https://unmumble.online/*",
-      "https://api-free.deepl.com/*",
-      "https://api.deepl.com/*",
-      "https://www.coursera.org/*",
-      "https://www.coursera.org/*",
-    ];
+  it("toggles and checks disabled hosts cleanly", () => {
+    const afterDisable = toggleDisabledHost([], "www.youtube.com");
+    expect(afterDisable).toEqual(["youtube.com"]);
+    expect(isAnyHostDisabled(afterDisable, ["youtube.com"])).toBe(true);
+    expect(isAnyHostDisabled(afterDisable, ["embed.cdn.net", "youtube.com"])).toBe(true);
+    expect(isAnyHostDisabled(afterDisable, ["vimeo.com"])).toBe(false);
 
-    expect(filterGrantedSiteOrigins(origins)).toEqual(["https://www.coursera.org/*"]);
-    expect(hasAllSitesAccess(origins)).toBe(false);
-    expect(hasAllSitesAccess([...origins, "https://*/*"])).toBe(true);
+    const afterReenable = toggleDisabledHost(afterDisable, "youtube.com");
+    expect(afterReenable).toEqual([]);
   });
 });

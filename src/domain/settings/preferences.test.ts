@@ -36,6 +36,7 @@ describe("preferences", () => {
       subtitleTextColor: "black",
       autoPauseOnSubtitleClick: false,
       subtitlePositionFrozen: false,
+      disabledHosts: ["WWW.YouTube.com", "youtube.com", ""],
     });
     expect(high).toEqual({
       enabled: false,
@@ -48,6 +49,7 @@ describe("preferences", () => {
       subtitleTextColor: "black",
       autoPauseOnSubtitleClick: false,
       subtitlePositionFrozen: false,
+      disabledHosts: ["youtube.com"],
     });
     expect(hasCustomSubtitleLayout(high)).toBe(true);
 

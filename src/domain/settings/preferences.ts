@@ -1,4 +1,5 @@
 import { FEATURE_FLAGS } from "../../shared/feature-flags";
+import { normalizeSiteHost } from "../../shared/site-access";
 import { clampNumber } from "../media/time-format";
 
 export const SUPPORTED_TARGET_LANGUAGES = [
@@ -40,6 +41,7 @@ export interface PlayerPreferences {
   readonly subtitleTextColor: SubtitleTextColor;
   readonly autoPauseOnSubtitleClick: boolean;
   readonly subtitlePositionFrozen: boolean;
+  readonly disabledHosts: readonly string[];
 }
 
 export const SUBTITLE_FONT_SIZE_MIN = 14;
@@ -64,6 +66,7 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
   subtitleTextColor: "white",
   autoPauseOnSubtitleClick: true,
   subtitlePositionFrozen: FEATURE_FLAGS.subtitlePositionFrozenByDefault,
+  disabledHosts: [],
 };
 
 const VALID_LANGUAGE_CODES = new Set<string>(
@@ -172,6 +175,16 @@ export function parsePreferences(raw: unknown): PlayerPreferences {
       ? candidate.subtitlePositionFrozen
       : DEFAULT_PREFERENCES.subtitlePositionFrozen;
 
+  const disabledHosts = Array.isArray(candidate.disabledHosts)
+    ? Array.from(
+        new Set(
+          candidate.disabledHosts
+            .map((entry) => (typeof entry === "string" ? normalizeSiteHost(entry) : null))
+            .filter((entry): entry is string => entry !== null),
+        ),
+      )
+    : DEFAULT_PREFERENCES.disabledHosts;
+
   return {
     enabled,
     targetLanguage,
@@ -183,5 +196,6 @@ export function parsePreferences(raw: unknown): PlayerPreferences {
     subtitleTextColor,
     autoPauseOnSubtitleClick,
     subtitlePositionFrozen,
+    disabledHosts,
   };
 }
