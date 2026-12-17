@@ -393,4 +393,66 @@ describe("Plyr / second-player bridge integration", () => {
 
     bridge.destroy();
   });
+
+  it("supports YouTube (.html5-video-player & .ytp-caption-window-container) with multi-segment lines and SPA video changes", () => {
+    document.body.innerHTML = `
+      <div id="movie_player" class="html5-video-player">
+        <div class="html5-video-container">
+          <video class="video-stream html5-main-video"></video>
+        </div>
+        <div class="ytp-caption-window-container">
+          <div class="caption-window ytp-caption-window-bottom">
+            <span class="captions-text">
+              <span class="caption-visual-line">
+                <span class="ytp-caption-segment">Hello everyone,</span>
+                <span class="ytp-caption-segment"> welcome back</span>
+              </span>
+              <span class="caption-visual-line">
+                <span class="ytp-caption-segment">to the channel.</span>
+              </span>
+            </span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const ytPlayer = document.getElementById("movie_player");
+    const video = document.querySelector<HTMLVideoElement>("video");
+    if (!ytPlayer || !video) throw new Error("Expected YouTube player elements");
+
+    let currentTime = 5.0;
+    let currentSrc = "blob:https://www.youtube.com/video-1";
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      get: () => currentTime,
+    });
+    Object.defineProperty(video, "currentSrc", {
+      configurable: true,
+      get: () => currentSrc,
+    });
+    attachFakeTracks(video, []);
+
+    setNativeCueSuppressed(document, true);
+    const style = document.getElementById("unmumble-hide-native-cue");
+    expect(style?.textContent).toContain(".ytp-caption-window-container");
+    expect(resolvePlayerRoot(video)).toBe(ytPlayer);
+    expect(readDomCaptionText(video)).toBe(
+      "Hello everyone, welcome back\nto the channel.",
+    );
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((cue) => seen.push(cue?.text ?? null));
+
+    expect(seen).toEqual(["Hello everyone, welcome back\nto the channel."]);
+    expect(bridge.getOrderedCues()).toHaveLength(1);
+
+    // SPA navigation to a new YouTube video clears observed cue history
+    currentSrc = "blob:https://www.youtube.com/video-2";
+    currentTime = 0.0;
+    video.dispatchEvent(new Event("loadedmetadata"));
+    expect(bridge.getOrderedCues()).toEqual([]);
+
+    bridge.destroy();
+  });
 });

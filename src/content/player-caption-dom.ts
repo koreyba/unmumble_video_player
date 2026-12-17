@@ -2,9 +2,11 @@ import { collapseSubtitleContext, sanitizeSubtitleText } from "../domain/subtitl
 
 export const CAPTION_SUPPRESSED_ATTR = "data-unmumble-suppressed-caption";
 const OVERLAY_HOST_SELECTOR = "[data-unmumble-overlay-host]";
-const PLAYER_ROOT_SELECTOR = '.plyr, .video-js, [id^="oframe"]';
+const PLAYER_ROOT_SELECTOR = '.html5-video-player, .plyr, .video-js, [id^="oframe"]';
 
 const DOM_CAPTION_SELECTORS: readonly string[] = [
+  ".ytp-caption-window-container .caption-visual-line",
+  ".ytp-caption-window-container .captions-text",
   'pjsdiv[id$="_subtitle"]',
   '[id^="pjs_"][id$="_subtitle"]',
   ".plyr__captions .plyr__caption",
@@ -101,7 +103,9 @@ export function readElementLinesWithBreaks(element: HTMLElement): string {
 
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      if (node.textContent) parts.push(node.textContent);
+      if (node.textContent) {
+        parts.push(node.textContent.replace(/\s+/g, " "));
+      }
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -125,7 +129,12 @@ export function readElementLinesWithBreaks(element: HTMLElement): string {
   };
 
   walk(element);
-  return parts.join("").trim();
+  return parts
+    .join("")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]{2,}/g, " ").trim())
+    .filter((line) => line.length > 0)
+    .join("\n");
 }
 
 /**

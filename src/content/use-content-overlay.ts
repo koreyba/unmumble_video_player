@@ -64,7 +64,7 @@ export interface ActiveLookupState {
 }
 
 const PLAYER_CONTROL_SELECTOR =
-  'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menuitem"], .plyr__controls, .vjs-control-bar';
+  'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menuitem"], .plyr__controls, .vjs-control-bar, .ytp-chrome-bottom, .ytp-chrome-top, .ytp-popup';
 
 function isPlayerControlTarget(event: Event): boolean {
   for (const node of event.composedPath()) {

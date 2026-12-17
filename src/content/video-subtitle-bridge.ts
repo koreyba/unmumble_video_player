@@ -213,6 +213,7 @@ export function setNativeCueSuppressed(doc: Document, suppressed: boolean): void
       background: transparent !important;
       text-shadow: none !important;
     }
+    .ytp-caption-window-container,
     .plyr__captions,
     .vjs-text-track-display,
     pjsdiv[id$="_subtitle"],
@@ -249,6 +250,7 @@ export class VideoSubtitleBridge {
   private readonly attachedTracks = new Set<TextTrack>();
   private localCues: readonly TimedSubtitleCue[] | null = null;
   private observedDomCues: ContextCueItem[] = [];
+  private lastMediaSrc = "";
   private lastActiveTrack: TextTrack | null = null;
   private discoveredCaptionEl: HTMLElement | null = null;
   private observedRoot: HTMLElement | null = null;
@@ -263,9 +265,11 @@ export class VideoSubtitleBridge {
     this.video.textTracks.addEventListener("addtrack", this.handleTracksChanged);
     this.video.textTracks.addEventListener("removetrack", this.handleTracksChanged);
     this.video.textTracks.addEventListener("change", this.handleTracksChanged);
+    this.lastMediaSrc = video.currentSrc || video.src || "";
     this.video.addEventListener("timeupdate", this.scheduleRefresh);
     this.video.addEventListener("seeked", this.scheduleRefresh);
     this.video.addEventListener("emptied", this.handleMediaEmptied);
+    this.video.addEventListener("loadedmetadata", this.handleLoadedMetadata);
   }
 
   subscribe(listener: CueListener): () => void {
@@ -367,6 +371,7 @@ export class VideoSubtitleBridge {
     this.video.removeEventListener("timeupdate", this.scheduleRefresh);
     this.video.removeEventListener("seeked", this.scheduleRefresh);
     this.video.removeEventListener("emptied", this.handleMediaEmptied);
+    this.video.removeEventListener("loadedmetadata", this.handleLoadedMetadata);
 
     this.domObserver?.disconnect();
     this.domObserver = null;
@@ -402,6 +407,17 @@ export class VideoSubtitleBridge {
   private readonly handleMediaEmptied = (): void => {
     this.observedDomCues = [];
     this.lastActiveTrack = null;
+    this.lastMediaSrc = this.video.currentSrc || this.video.src || "";
+    this.scheduleRefresh();
+  };
+
+  private readonly handleLoadedMetadata = (): void => {
+    const nextSrc = this.video.currentSrc || this.video.src || "";
+    if (nextSrc && nextSrc !== this.lastMediaSrc) {
+      this.observedDomCues = [];
+      this.lastActiveTrack = null;
+      this.lastMediaSrc = nextSrc;
+    }
     this.scheduleRefresh();
   };
 
