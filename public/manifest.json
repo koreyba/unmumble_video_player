@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Unmumble Subtitle Companion",
+  "version": "0.1.0",
+  "description": "Click words or select phrases in video subtitles to translate in context with DeepL and save them to your Unmumble vocabulary.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Unmumble Subtitle Companion",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://unmumble.online/*",
+    "https://api-free.deepl.com/*",
+    "https://api.deepl.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://ex-fs.net/*",
+        "https://*.ex-fs.net/*",
+        "https://api.nextembed.ws/*",
+        "https://*.nextembed.ws/*",
+        "https://stloadi.live/*",
+        "https://*.stloadi.live/*",
+        "https://*.corevia.ws/*",
+        "https://uacdn.online/*",
+        "https://*.uacdn.online/*"
+      ],
+      "js": ["content.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

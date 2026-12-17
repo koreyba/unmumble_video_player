@@ -3,30 +3,29 @@ skillsScope: project
 
 context: |
   Write all OpenSpec artifacts in English.
-  Designs, specs, and tasks must cover both macOS and Windows desktop builds from a single codebase.
-  Unmumble integration must use the existing production endpoints at https://unmumble.online (OAuth 2.1 with PKCE and loopback redirect + Streamable HTTP JSON-RPC at /mcp) without requiring changes to the Unmumble backend.
-  Secrets (DeepL API key, Unmumble OAuth access/refresh tokens) must be stored in OS-native secure credential storage, never in plain-text localStorage or unencrypted files.
+  Target platform: Chromium-based desktop browsers (Chrome, Brave, Edge) via Manifest V3 extension working identically on macOS, Windows, and Linux.
+  Unmumble integration must use the existing production endpoints at https://unmumble.online (authenticated via the learner's existing Google session cookie on unmumble.online: GET /api/me, GET /api/phrases, POST /api/phrases) without requiring changes to the Unmumble backend.
+  Translation uses DeepL /v2/translate directly from the MV3 background service worker (auto-routing :fx Free vs Pro keys) with the active subtitle line passed as sentence context.
+  Never store mutable runtime state in global service worker variables; persist settings and credentials in chrome.storage.local and follow all Manifest V3 rules (async/await, no inline scripts, scoped host_permissions, real icon assets).
 
   Architectural and code quality principles:
-  - Strict Single Responsibility Principle (SRP): cleanly separate presentation components, application state/controllers, domain logic (pure functions), and external adapters (libmpv playback, DeepL HTTP, Unmumble OAuth/MCP, OS credential store, file/subtitle I/O).
-  - UI components must never call raw Tauri IPC commands or HTTP fetch directly; all side effects go through typed adapter interfaces and domain services.
-  - Extensible ports-and-adapters boundaries: define clean interfaces (e.g., PlaybackEngine, TranslationProvider, VocabularyProvider, SecretStore, SubtitleParser) so providers or features can be added without modifying unrelated modules.
-  - Small, focused functions and modules: keep functions short and single-purpose, keep Tauri Rust command handlers thin (delegating to dedicated Rust modules), enforce strict TypeScript (no `any`), and keep domain/parsing logic pure and unit-testable without native runtime dependencies.
-  - Cinema-first visual design: minimalist dark player chrome that auto-hides during playback, high-contrast legible interactive subtitles, calm Unmumble-aligned styling, non-intrusive popovers anchored to the active selection, and first-class keyboard shortcuts.
+  - Strict Single Responsibility Principle (SRP): cleanly separate pure domain logic (`src/domain/`), typed messaging & port contracts (`src/shared/`, `src/ports/`), stateless MV3 background services (`src/background/`), content-script video/subtitle detection & Shadow DOM UI (`src/content/`), and popup UI (`src/popup/`).
+  - Presentation components must never call raw `fetch` or `chrome.*` storage directly; all side effects go through typed adapters and message handlers.
+  - Extensible adapter boundaries: isolate HTML5 video/TextTrack observation so site-specific subtitle adapters can be added without modifying overlay UI, DeepL, or Unmumble modules.
+  - Small, focused functions and modules, strict TypeScript (no `any`), and thorough Vitest unit tests covering pure domain logic, parsers, message routers, and API clients.
+  - Cinema-first visual design: Shadow DOM isolated Unmumble dark palette (`#0d1116`, `#151a21`, `#b7c9aa`, `#dd9876`), high-contrast interactive subtitles working in both windowed and fullscreen modes, non-intrusive translation popovers anchored above the selected word/phrase, and keyboard shortcuts.
 
 rules:
   proposal:
     - Always state explicitly what is out of scope.
   design:
-    - Explicitly document module boundaries, dependency direction, and ports/adapters interfaces.
-    - Explain how pure domain logic is isolated for unit testing across both TypeScript and Rust.
+    - Explicitly document module boundaries, MV3 process isolation (content script vs service worker vs popup), and Shadow DOM strategy.
   tasks:
-    - Keep tasks concrete, verifiable, and ordered so each phase can be tested incrementally.
-    - Include unit tests for pure domain logic (subtitle parsing/tokenization, selection normalization, protocol/API clients) alongside UI/integration tasks.
+    - Keep tasks concrete, verifiable, and ordered so each phase can be tested incrementally with unit tests alongside implementation.
 
 operations:
   apply:
     guidance:
-      - Enforce SRP, small focused functions, and strict typing (no `any`) across all new TypeScript and Rust modules.
-      - Keep UI components thin and free of direct IPC or HTTP calls.
-      - Verify builds and unit tests before marking tasks complete.
+      - Enforce SRP, small focused functions, strict TypeScript (no `any`), and Manifest V3 best practices.
+      - Keep UI components thin and isolated from raw network or storage calls.
+      - Verify typecheck, lint, unit tests, and production extension build before marking tasks complete.

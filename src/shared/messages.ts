@@ -1,0 +1,79 @@
+import type {
+  PlayerPreferences,
+  TargetLanguageCode,
+} from "../domain/settings/preferences";
+import type {
+  SaveVocabularyResult,
+  UnmumbleUser,
+  VocabularySearchMatch,
+} from "../ports/vocabulary-provider";
+
+export type ExtensionErrorCode =
+  | "not_configured"
+  | "unauthorized"
+  | "validation"
+  | "network"
+  | "upstream";
+
+export interface ExtensionErrorPayload {
+  readonly code: ExtensionErrorCode;
+  readonly message: string;
+}
+
+export type ExtensionRequest =
+  | {
+      readonly type: "TRANSLATE_TEXT";
+      readonly text: string;
+      readonly context: string;
+      readonly targetLanguage?: TargetLanguageCode;
+    }
+  | {
+      readonly type: "UNMUMBLE_STATUS";
+    }
+  | {
+      readonly type: "UNMUMBLE_LOOKUP_PHRASE";
+      readonly term: string;
+    }
+  | {
+      readonly type: "UNMUMBLE_SAVE_PHRASE";
+      readonly text: string;
+      readonly translation: string;
+      readonly context: string;
+    }
+  | {
+      readonly type: "UNMUMBLE_OPEN_LOGIN";
+    }
+  | {
+      readonly type: "SETTINGS_GET_STATE";
+    }
+  | {
+      readonly type: "SETTINGS_SAVE_PREFERENCES";
+      readonly preferences: Partial<PlayerPreferences>;
+    }
+  | {
+      readonly type: "SETTINGS_SET_DEEPL_KEY";
+      readonly apiKey: string;
+    }
+  | {
+      readonly type: "SETTINGS_DELETE_DEEPL_KEY";
+    };
+
+export interface SettingsStatePayload {
+  readonly preferences: PlayerPreferences;
+  readonly hasDeepLKey: boolean;
+  readonly unmumbleUser: UnmumbleUser | null;
+}
+
+export type ExtensionResponse<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly error: ExtensionErrorPayload };
+
+export type TranslateResponse = ExtensionResponse<{ readonly translation: string }>;
+export type UnmumbleStatusResponse = ExtensionResponse<{ readonly user: UnmumbleUser | null }>;
+export type UnmumbleLookupResponse = ExtensionResponse<{
+  readonly signedIn: boolean;
+  readonly match: VocabularySearchMatch | null;
+}>;
+export type UnmumbleSaveResponse = ExtensionResponse<SaveVocabularyResult>;
+export type SettingsStateResponse = ExtensionResponse<SettingsStatePayload>;
+export type EmptyOkResponse = ExtensionResponse<{ readonly done: true }>;

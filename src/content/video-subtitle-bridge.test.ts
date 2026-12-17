@@ -1,0 +1,327 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  areHostCaptionsEnabled,
+  CAPTION_SUPPRESSED_ATTR,
+  readDomCaptionText,
+  resolvePlayerRoot,
+} from "./player-caption-dom";
+import {
+  extractActiveCueFromTracks,
+  setNativeCueSuppressed,
+  VideoSubtitleBridge,
+} from "./video-subtitle-bridge";
+
+function createFakeTextTrackList(tracks: Array<Partial<TextTrack>>): TextTrackList {
+  const list = Object.assign([...tracks], {
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  });
+  return list as unknown as TextTrackList;
+}
+
+function attachFakeTracks(video: HTMLVideoElement, tracks: Array<Partial<TextTrack>>): void {
+  const normalized = tracks.map((t) => ({
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    ...t,
+  }));
+  Object.defineProperty(video, "textTracks", {
+    configurable: true,
+    value: createFakeTextTrackList(normalized),
+  });
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  setNativeCueSuppressed(document, false);
+});
+
+describe("video-subtitle-bridge helpers", () => {
+  it("extracts active text, earliest startTime, and ±1 surrounding cue context", () => {
+    const prevCue = { text: "Wait a second,", startTime: 8.0, endTime: 9.8 };
+    const activeCue1 = { text: "Money, and give you", startTime: 10.5, endTime: 12.0 };
+    const activeCue2 = { text: "all the revenue?", startTime: 10.2, endTime: 12.2 };
+    const nextCue = { text: "That's the deal.", startTime: 12.6, endTime: 14.0 };
+
+    const fakeTracks = createFakeTextTrackList([
+      {
+        mode: "disabled",
+        kind: "subtitles",
+        activeCues: [{ text: "Ignored", startTime: 1, endTime: 2 }] as unknown as TextTrackCueList,
+        cues: [] as unknown as TextTrackCueList,
+      },
+      {
+        mode: "showing",
+        kind: "subtitles",
+        activeCues: [activeCue1, activeCue2] as unknown as TextTrackCueList,
+        cues: [prevCue, activeCue1, activeCue2, nextCue] as unknown as TextTrackCueList,
+      },
+    ]);
+
+    const cue = extractActiveCueFromTracks(fakeTracks);
+    expect(cue).toEqual({
+      text: "Money, and give you\nall the revenue?",
+      surroundingContext:
+        "Wait a second, Money, and give you all the revenue? That's the deal.",
+      startTime: 10.2,
+    });
+  });
+
+  it("supports Plyr hidden TextTracks and picks the track matching the rendered DOM caption", () => {
+    const ruCue = { text: "Если наблюдать после прохождения", startTime: 20, endTime: 23 };
+    const enPrev = { text: "Look at the experiment.", startTime: 17, endTime: 19.5 };
+    const enActive = {
+      text: "If it's observed after it left the plane,\nbefore it hits its target...",
+      startTime: 20,
+      endTime: 23,
+    };
+
+    const fakeTracks = createFakeTextTrackList([
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [ruCue] as unknown as TextTrackCueList,
+        cues: [ruCue] as unknown as TextTrackCueList,
+      },
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [enActive] as unknown as TextTrackCueList,
+        cues: [enPrev, enActive] as unknown as TextTrackCueList,
+      },
+    ]);
+
+    const cue = extractActiveCueFromTracks(fakeTracks, {
+      allowHidden: true,
+      domCaptionHint: "If it's observed after it left the plane,\nbefore it hits its target...",
+    });
+
+    expect(cue).toEqual({
+      text: "If it's observed after it left the plane,\nbefore it hits its target...",
+      surroundingContext:
+        "Look at the experiment. If it's observed after it left the plane, before it hits its target...",
+      startTime: 20,
+    });
+  });
+
+  it("ignores metadata/chapters hidden tracks and respects allowHidden=false", () => {
+    const chapterCue = { text: "Chapter 1", startTime: 0, endTime: 60 };
+    const enCue = { text: "Hello there", startTime: 1, endTime: 3 };
+    const fakeTracks = createFakeTextTrackList([
+      {
+        mode: "hidden",
+        kind: "chapters",
+        activeCues: [chapterCue] as unknown as TextTrackCueList,
+        cues: [chapterCue] as unknown as TextTrackCueList,
+      },
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [enCue] as unknown as TextTrackCueList,
+        cues: [enCue] as unknown as TextTrackCueList,
+      },
+    ]);
+
+    expect(extractActiveCueFromTracks(fakeTracks, { allowHidden: true })?.text).toBe(
+      "Hello there",
+    );
+    expect(extractActiveCueFromTracks(fakeTracks, { allowHidden: false })).toBeNull();
+  });
+
+  it("adds and removes native ::cue and Plyr/Video.js caption suppression styles cleanly", () => {
+    setNativeCueSuppressed(document, true);
+    const style = document.getElementById("unmumble-hide-native-cue");
+    expect(style).not.toBeNull();
+    expect(style?.textContent).toContain("video::cue");
+    expect(style?.textContent).toContain(".plyr__captions");
+
+    setNativeCueSuppressed(document, false);
+    expect(document.getElementById("unmumble-hide-native-cue")).toBeNull();
+  });
+});
+
+describe("Plyr / second-player bridge integration", () => {
+  it("resolves .plyr root, respects plyr--captions-active, reads hidden cues, and provides ordered cues for navigation", () => {
+    document.body.innerHTML = `
+      <div class="plyr plyr--full-ui plyr--video plyr--captions-active">
+        <div class="plyr__video-wrapper">
+          <video></video>
+        </div>
+        <div class="plyr__captions">
+          <span class="plyr__caption">If it's observed after it left the plane,<br>before it hits its target...</span>
+        </div>
+      </div>
+    `;
+
+    const plyr = document.querySelector<HTMLElement>(".plyr");
+    const video = document.querySelector<HTMLVideoElement>("video");
+    const captionEl = document.querySelector(".plyr__caption");
+    if (!plyr || !video || !captionEl) {
+      throw new Error("Expected Plyr DOM elements");
+    }
+    const cue1 = { text: "First line", startTime: 10, endTime: 12 };
+    const cue2 = {
+      text: "If it's observed after it left the plane,\nbefore it hits its target...",
+      startTime: 15,
+      endTime: 19,
+    };
+
+    attachFakeTracks(video, [
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [cue2] as unknown as TextTrackCueList,
+        cues: [cue1, cue2] as unknown as TextTrackCueList,
+      },
+    ]);
+
+    expect(resolvePlayerRoot(video)).toBe(plyr);
+    expect(areHostCaptionsEnabled(video)).toBe(true);
+    expect(readDomCaptionText(video)).toBe(
+      "If it's observed after it left the plane,\nbefore it hits its target...",
+    );
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((cue) => seen.push(cue?.text ?? null));
+
+    expect(seen).toEqual([
+      "If it's observed after it left the plane,\nbefore it hits its target...",
+    ]);
+    expect(bridge.getOrderedCues()).toHaveLength(2);
+
+    // When captions are turned off in Plyr (class removed & DOM caption cleared), bridge yields null
+    plyr.classList.remove("plyr--captions-active");
+    captionEl.textContent = "";
+    expect(areHostCaptionsEnabled(video)).toBe(false);
+    expect(bridge.getOrderedCues()).toEqual([]);
+
+    bridge.destroy();
+  });
+
+  it("falls back to reading .plyr__caption DOM text when video.textTracks has no cues", () => {
+    document.body.innerHTML = `
+      <div class="plyr plyr--captions-active">
+        <div class="plyr__video-wrapper"><video></video></div>
+        <div class="plyr__captions">
+          <span class="plyr__caption">Hello from Plyr DOM<br>second line</span>
+        </div>
+      </div>
+    `;
+
+    const video = document.querySelector<HTMLVideoElement>("video");
+    if (!video) throw new Error("Expected video element");
+    attachFakeTracks(video, []);
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((cue) => seen.push(cue?.text ?? null));
+
+    expect(seen).toEqual(["Hello from Plyr DOM\nsecond line"]);
+    bridge.destroy();
+  });
+
+  it("discovers unknown custom player caption containers, suppresses native captions, and picks the selected English track over Russian", () => {
+    document.body.innerHTML = `
+      <div class="alloha-shell">
+        <div class="video-wrap"><video></video></div>
+        <div class="controls"><button>Play</button></div>
+        <div class="custom-subs-wrap">
+          <div class="custom-sub-line">If it's observed after it left the plane,</div>
+          <div class="custom-sub-line">before it hits its target...</div>
+        </div>
+      </div>
+    `;
+
+    const video = document.querySelector<HTMLVideoElement>("video");
+    const subsWrap = document.querySelector<HTMLElement>(".custom-subs-wrap");
+    const shell = document.querySelector<HTMLElement>(".alloha-shell");
+    if (!video || !subsWrap || !shell) throw new Error("Expected custom player elements");
+
+    const ruCue = { text: "Если наблюдать после прохождения,", startTime: 20, endTime: 23 };
+    const enCue1 = { text: "Look closely.", startTime: 16, endTime: 19 };
+    const enCue2 = {
+      text: "If it's observed after it left the plane,\nbefore it hits its target...",
+      startTime: 20,
+      endTime: 23,
+    };
+
+    // Russian is track 0, English is track 1 — both in "hidden" mode
+    attachFakeTracks(video, [
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [ruCue] as unknown as TextTrackCueList,
+        cues: [ruCue] as unknown as TextTrackCueList,
+      },
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [enCue2] as unknown as TextTrackCueList,
+        cues: [enCue1, enCue2] as unknown as TextTrackCueList,
+      },
+    ]);
+
+    setNativeCueSuppressed(document, true);
+    const style = document.getElementById("unmumble-hide-native-cue");
+    expect(style?.textContent).toContain(`[${CAPTION_SUPPRESSED_ATTR}="true"]`);
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((cue) => seen.push(cue?.text ?? null));
+
+    // Must pick English (track 1), NOT Russian (track 0)
+    expect(seen).toEqual([
+      "If it's observed after it left the plane,\nbefore it hits its target...",
+    ]);
+    // Must suppress the discovered custom caption wrapper, never the player shell
+    expect(subsWrap.getAttribute(CAPTION_SUPPRESSED_ATTR)).toBe("true");
+    expect(shell.getAttribute(CAPTION_SUPPRESSED_ATTR)).toBeNull();
+    // Ordered cues for prev/next navigation must come from the selected English track
+    expect(bridge.getOrderedCues().map((c) => c.text)).toEqual([
+      "Look closely.",
+      "If it's observed after it left the plane,\nbefore it hits its target...",
+    ]);
+
+    bridge.destroy();
+    expect(subsWrap.getAttribute(CAPTION_SUPPRESSED_ATTR)).toBeNull();
+  });
+
+  it("does not guess Russian track 0 when multiple hidden tracks are active but host captions are off", () => {
+    document.body.innerHTML = `
+      <div class="alloha-shell">
+        <div class="video-wrap"><video></video></div>
+        <div class="custom-subs-wrap"></div>
+      </div>
+    `;
+
+    const video = document.querySelector<HTMLVideoElement>("video");
+    if (!video) throw new Error("Expected video element");
+
+    const ruCue = { text: "Привет", startTime: 1, endTime: 3 };
+    const enCue = { text: "Hello", startTime: 1, endTime: 3 };
+
+    attachFakeTracks(video, [
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [ruCue] as unknown as TextTrackCueList,
+        cues: [ruCue] as unknown as TextTrackCueList,
+      },
+      {
+        mode: "hidden",
+        kind: "subtitles",
+        activeCues: [enCue] as unknown as TextTrackCueList,
+        cues: [enCue] as unknown as TextTrackCueList,
+      },
+    ]);
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((cue) => seen.push(cue?.text ?? null));
+
+    expect(seen).toEqual([null]);
+    bridge.destroy();
+  });
+});

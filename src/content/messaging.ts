@@ -1,0 +1,64 @@
+import type {
+  ExtensionRequest,
+  ExtensionResponse,
+  TranslateResponse,
+  UnmumbleLookupResponse,
+  UnmumbleSaveResponse,
+} from "../shared/messages";
+
+async function sendMessage<T>(request: ExtensionRequest): Promise<ExtensionResponse<T>> {
+  try {
+    const response = (await chrome.runtime.sendMessage(request)) as
+      | ExtensionResponse<T>
+      | undefined;
+    if (!response) {
+      return {
+        ok: false,
+        error: {
+          code: "network",
+          message: "Extension background worker did not respond. Reload the page and try again.",
+        },
+      };
+    }
+    return response;
+  } catch (error) {
+    const message =
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message
+        : "Extension context was reloaded. Refresh this tab.";
+    return {
+      ok: false,
+      error: { code: "network", message },
+    };
+  }
+}
+
+export async function requestTranslation(
+  text: string,
+  context: string,
+): Promise<TranslateResponse> {
+  return sendMessage({ type: "TRANSLATE_TEXT", text, context });
+}
+
+export async function requestUnmumbleLookup(
+  term: string,
+): Promise<UnmumbleLookupResponse> {
+  return sendMessage({ type: "UNMUMBLE_LOOKUP_PHRASE", term });
+}
+
+export async function requestUnmumbleSave(
+  text: string,
+  translation: string,
+  context: string,
+): Promise<UnmumbleSaveResponse> {
+  return sendMessage({
+    type: "UNMUMBLE_SAVE_PHRASE",
+    text,
+    translation,
+    context,
+  });
+}
+
+export async function requestOpenUnmumbleLogin(): Promise<void> {
+  await sendMessage({ type: "UNMUMBLE_OPEN_LOGIN" });
+}
