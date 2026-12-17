@@ -224,7 +224,7 @@ describe("Plyr / second-player bridge integration", () => {
 
   it("discovers unknown custom player caption containers, suppresses native captions, and picks the selected English track over Russian", () => {
     document.body.innerHTML = `
-      <div class="alloha-shell">
+      <div class="custom-player-shell">
         <div class="video-wrap"><video></video></div>
         <div class="controls"><button>Play</button></div>
         <div class="custom-subs-wrap">
@@ -236,7 +236,7 @@ describe("Plyr / second-player bridge integration", () => {
 
     const video = document.querySelector<HTMLVideoElement>("video");
     const subsWrap = document.querySelector<HTMLElement>(".custom-subs-wrap");
-    const shell = document.querySelector<HTMLElement>(".alloha-shell");
+    const shell = document.querySelector<HTMLElement>(".custom-player-shell");
     if (!video || !subsWrap || !shell) throw new Error("Expected custom player elements");
 
     const ruCue = { text: "Если наблюдать после прохождения,", startTime: 20, endTime: 23 };
@@ -290,7 +290,7 @@ describe("Plyr / second-player bridge integration", () => {
 
   it("does not guess Russian track 0 when multiple hidden tracks are active but host captions are off", () => {
     document.body.innerHTML = `
-      <div class="alloha-shell">
+      <div class="custom-player-shell">
         <div class="video-wrap"><video></video></div>
         <div class="custom-subs-wrap"></div>
       </div>

@@ -15,6 +15,15 @@ import {
 import type { UnmumbleUser } from "../ports/vocabulary-provider";
 import { UnmumbleGirlIcon } from "../shared/BrandIcons";
 import { FEATURE_FLAGS } from "../shared/feature-flags";
+import {
+  ALL_SITES_ORIGINS,
+  extractSiteOriginPattern,
+  filterGrantedSiteOrigins,
+  hasAllSitesAccess,
+  injectSubtitlesIntoTab,
+  syncDynamicContentScripts,
+  type ActiveSiteTarget,
+} from "../shared/site-access";
 import type {
   EmptyOkResponse,
   ExtensionRequest,
@@ -36,6 +45,24 @@ export function PopupApp() {
   const [unmumbleUser, setUnmumbleUser] = useState<UnmumbleUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [keyInput, setKeyInput] = useState("");
+  const [activeTabId, setActiveTabId] = useState<number | null>(null);
+  const [currentSite, setCurrentSite] = useState<ActiveSiteTarget | null>(null);
+  const [grantedOrigins, setGrantedOrigins] = useState<readonly string[]>([]);
+
+  const refreshSiteAccess = useCallback(async () => {
+    try {
+      const [tabs, perms] = await Promise.all([
+        chrome.tabs.query({ active: true, currentWindow: true }),
+        chrome.permissions.getAll(),
+      ]);
+      const activeTab = tabs[0];
+      setActiveTabId(typeof activeTab?.id === "number" ? activeTab.id : null);
+      setCurrentSite(extractSiteOriginPattern(activeTab?.url));
+      setGrantedOrigins(filterGrantedSiteOrigins(perms.origins));
+    } catch {
+      // Ignore if tabs/permissions APIs are unavailable
+    }
+  }, []);
 
   const loadState = useCallback(async () => {
     setLoading(true);
@@ -52,7 +79,63 @@ export function PopupApp() {
 
   useEffect(() => {
     void loadState();
-  }, [loadState]);
+    void refreshSiteAccess();
+  }, [loadState, refreshSiteAccess]);
+
+  const allSitesGranted = hasAllSitesAccess(grantedOrigins);
+  const currentSiteGranted =
+    allSitesGranted ||
+    (currentSite !== null && grantedOrigins.includes(currentSite.originPattern));
+
+  // Call chrome.permissions.request() synchronously inside the click handler
+  // (before any await) to preserve the user gesture required by Chrome.
+  const handleGrantAllSites = () => {
+    void (async () => {
+      try {
+        const granted = await chrome.permissions.request({
+          origins: [...ALL_SITES_ORIGINS],
+        });
+        if (!granted) return;
+        await syncDynamicContentScripts();
+        if (activeTabId !== null) {
+          await injectSubtitlesIntoTab(activeTabId);
+        }
+        await refreshSiteAccess();
+      } catch {
+        // User dismissed or Chrome denied the request
+      }
+    })();
+  };
+
+  const handleGrantCurrentSite = () => {
+    if (!currentSite) return;
+    const originPattern = currentSite.originPattern;
+    void (async () => {
+      try {
+        const granted = await chrome.permissions.request({
+          origins: [originPattern],
+        });
+        if (!granted) return;
+        await syncDynamicContentScripts();
+        if (activeTabId !== null) {
+          await injectSubtitlesIntoTab(activeTabId);
+        }
+        await refreshSiteAccess();
+      } catch {
+        // User dismissed or Chrome denied the request
+      }
+    })();
+  };
+
+  const handleRevokeSiteAccess = async (originsToRemove: readonly string[]) => {
+    try {
+      await chrome.permissions.remove({ origins: [...originsToRemove] });
+      await syncDynamicContentScripts();
+      await refreshSiteAccess();
+    } catch {
+      // Ignore removal error
+    }
+  };
 
   const updatePreferences = useCallback(
     async (partial: Partial<PlayerPreferences>) => {
@@ -119,6 +202,75 @@ export function PopupApp() {
           <span className="switch-dot" />
         </button>
       </header>
+
+      <section className="section" aria-label="Site access">
+        {allSitesGranted ? (
+          <div className="row">
+            <span className="status-inline">
+              <span className="dot dot--ok" />
+              <span className="label">Active on all sites</span>
+            </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                void handleRevokeSiteAccess(ALL_SITES_ORIGINS);
+              }}
+            >
+              Disable
+            </button>
+          </div>
+        ) : currentSiteGranted && currentSite ? (
+          <div className="row">
+            <span className="status-inline">
+              <span className="dot dot--ok" />
+              <span className="label label--truncate" title={currentSite.hostname}>
+                {currentSite.hostname}
+              </span>
+            </span>
+            <span className="inline-actions">
+              <button
+                type="button"
+                className="link-btn link-btn--accent"
+                title="Allow on all websites including embedded video players"
+                onClick={handleGrantAllSites}
+              >
+                All sites
+              </button>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  void handleRevokeSiteAccess([currentSite.originPattern]);
+                }}
+              >
+                Remove
+              </button>
+            </span>
+          </div>
+        ) : (
+          <div className="site-grant-row">
+            {currentSite ? (
+              <button
+                type="button"
+                className="btn-cta btn-cta--flex"
+                title={`Enable interactive subtitles on ${currentSite.hostname}`}
+                onClick={handleGrantCurrentSite}
+              >
+                Enable on this site
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={currentSite ? "btn-subtle" : "btn-cta btn-cta--flex"}
+              title="Enable on all websites, including embedded video players"
+              onClick={handleGrantAllSites}
+            >
+              {currentSite ? "All sites" : "Enable on all sites"}
+            </button>
+          </div>
+        )}
+      </section>
 
       <section
         className={`section${preferences.enabled ? "" : " section--disabled"}`}

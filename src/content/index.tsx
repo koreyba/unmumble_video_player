@@ -9,50 +9,59 @@ interface MountedVideoOverlay {
   readonly root: Root;
 }
 
-const mountedVideos = new Map<HTMLVideoElement, MountedVideoOverlay>();
+const contentWindow = window as Window & { __unmumbleContentMounted?: boolean };
 
-function attachOverlayToVideo(video: HTMLVideoElement): void {
-  if (mountedVideos.has(video)) return;
+function startContentOverlay(): void {
+  if (contentWindow.__unmumbleContentMounted) return;
+  contentWindow.__unmumbleContentMounted = true;
 
-  const bridge = new VideoSubtitleBridge(video);
-  const shadow = createShadowOverlayMount(video);
-  const root = createRoot(shadow.mountPoint);
-  root.render(<ContentApp bridge={bridge} />);
+  const mountedVideos = new Map<HTMLVideoElement, MountedVideoOverlay>();
 
-  mountedVideos.set(video, { bridge, shadow, root });
-}
+  function attachOverlayToVideo(video: HTMLVideoElement): void {
+    if (mountedVideos.has(video)) return;
 
-function cleanupDetachedVideos(): void {
-  for (const [video, entry] of mountedVideos.entries()) {
-    if (!video.isConnected) {
-      entry.root.unmount();
-      entry.bridge.destroy();
-      entry.shadow.destroy();
-      mountedVideos.delete(video);
-    } else {
-      entry.bridge.syncPlayerContainer();
-      entry.shadow.syncParent();
+    const bridge = new VideoSubtitleBridge(video);
+    const shadow = createShadowOverlayMount(video);
+    const root = createRoot(shadow.mountPoint);
+    root.render(<ContentApp bridge={bridge} />);
+
+    mountedVideos.set(video, { bridge, shadow, root });
+  }
+
+  function cleanupDetachedVideos(): void {
+    for (const [video, entry] of mountedVideos.entries()) {
+      if (!video.isConnected) {
+        entry.root.unmount();
+        entry.bridge.destroy();
+        entry.shadow.destroy();
+        mountedVideos.delete(video);
+      } else {
+        entry.bridge.syncPlayerContainer();
+        entry.shadow.syncParent();
+      }
     }
   }
-}
 
-function scanDocumentForVideos(): void {
-  cleanupDetachedVideos();
-  const videos = document.querySelectorAll("video");
-  for (const video of videos) {
-    attachOverlayToVideo(video);
+  function scanDocumentForVideos(): void {
+    cleanupDetachedVideos();
+    const videos = document.querySelectorAll("video");
+    for (const video of videos) {
+      attachOverlayToVideo(video);
+    }
+  }
+
+  scanDocumentForVideos();
+
+  const observer = new MutationObserver(() => {
+    scanDocumentForVideos();
+  });
+
+  if (document.documentElement) {
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
   }
 }
 
-scanDocumentForVideos();
-
-const observer = new MutationObserver(() => {
-  scanDocumentForVideos();
-});
-
-if (document.documentElement) {
-  observer.observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-  });
-}
+startContentOverlay();

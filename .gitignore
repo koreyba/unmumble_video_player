@@ -4,6 +4,7 @@ node_modules/
 # Build & test outputs
 dist/
 coverage/
+*.zip
 
 # OS & editor files
 .DS_Store
