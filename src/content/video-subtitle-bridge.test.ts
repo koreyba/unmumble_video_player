@@ -61,12 +61,14 @@ describe("video-subtitle-bridge helpers", () => {
     ]);
 
     const cue = extractActiveCueFromTracks(fakeTracks);
-    expect(cue).toEqual({
+    expect(cue).toMatchObject({
       text: "Money, and give you\nall the revenue?",
       surroundingContext:
         "Wait a second, Money, and give you all the revenue? That's the deal.",
       startTime: 10.2,
     });
+    expect(cue?.contextWindow?.activeStartIndex).toBe(1);
+    expect(cue?.contextWindow?.activeEndIndex).toBe(2);
   });
 
   it("supports Plyr hidden TextTracks and picks the track matching the rendered DOM caption", () => {
@@ -98,12 +100,13 @@ describe("video-subtitle-bridge helpers", () => {
       domCaptionHint: "If it's observed after it left the plane,\nbefore it hits its target...",
     });
 
-    expect(cue).toEqual({
+    expect(cue).toMatchObject({
       text: "If it's observed after it left the plane,\nbefore it hits its target...",
       surroundingContext:
         "Look at the experiment. If it's observed after it left the plane, before it hits its target...",
       startTime: 20,
     });
+    expect(cue?.contextWindow?.activeStartIndex).toBe(1);
   });
 
   it("ignores metadata/chapters hidden tracks and respects allowHidden=false", () => {

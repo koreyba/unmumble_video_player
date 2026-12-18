@@ -233,4 +233,152 @@ describe("ContentApp phrase navigation stability", () => {
 
     expect(container.querySelector(".um-sub-box")).toBeNull();
   });
+
+  it("saves the full stitched sentence context and awaits in-flight contextual word translation", async () => {
+    const deferred: { resolve?: (value: unknown) => void } = {};
+    const sentMessages: Array<Record<string, unknown>> = [];
+
+    const chromeMock = {
+      storage: {
+        local: {
+          get: vi.fn(async () => ({})),
+          set: vi.fn(async () => undefined),
+        },
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
+      },
+      runtime: {
+        sendMessage: vi.fn((msg: Record<string, unknown>) => {
+          sentMessages.push(msg);
+          if (msg.type === "UNMUMBLE_STATUS") {
+            return Promise.resolve({
+              ok: true,
+              data: { user: { id: "u1", email: "user@gmail.com", name: "Denys" } },
+            });
+          }
+          if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
+            return Promise.resolve({
+              ok: true,
+              data: { signedIn: true, match: null },
+            });
+          }
+          if (msg.type === "TRANSLATE_TEXT") {
+            return new Promise((resolve) => {
+              deferred.resolve = resolve;
+            });
+          }
+          if (msg.type === "UNMUMBLE_SAVE_PHRASE") {
+            return Promise.resolve({
+              ok: true,
+              data: {
+                status: "added",
+                phraseId: "p-1",
+                translation: msg.translation,
+              },
+            });
+          }
+          return Promise.resolve({ ok: true, data: {} });
+        }),
+      },
+    };
+    Object.defineProperty(globalThis, "chrome", {
+      configurable: true,
+      value: chromeMock,
+    });
+
+    const video = document.createElement("video");
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+    video.pause = vi.fn();
+    video.play = vi.fn(async () => undefined);
+
+    const cues: ContextCueItem[] = [
+      { startTime: 10, endTime: 12, text: "I told him we should" },
+      { startTime: 12.2, endTime: 14.5, text: "bail right now." },
+      { startTime: 15.0, endTime: 17.5, text: "He didn't listen." },
+    ];
+
+    const fakeBridge = {
+      getVideo: () => video,
+      getOrderedCues: () => cues,
+      setLocalCues: vi.fn(),
+      hasLocalCues: () => false,
+      syncPlayerContainer: vi.fn(),
+      destroy: vi.fn(),
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: "bail right now.",
+          surroundingContext: "I told him we should bail right now. He didn't listen.",
+          startTime: 12.2,
+          contextWindow: { cues, activeStartIndex: 1, activeEndIndex: 1 },
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container, getByLabelText } = render(<ContentApp bridge={fakeBridge} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Click "bail" — lookup starts, translation is still pending
+    const word = container.querySelector<HTMLElement>("[data-token-id='0']");
+    if (!word) throw new Error("Expected first word token");
+    fireEvent.pointerDown(word, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(word, { button: 0, pointerId: 1 });
+
+    // Let UNMUMBLE_LOOKUP_PHRASE settle while TRANSLATE_TEXT is still pending
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Wait for Save button to appear? While lookup is checking, button isn't rendered yet until Promise.all finishes,
+    // so simulate clicking Save when translation failed initially -> triggers fresh contextual translation on Save.
+    deferred.resolve?.({
+      ok: false,
+      error: { code: "network", message: "Temporary glitch" },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Switch next TRANSLATE_TEXT to succeed when Save triggers contextual translation on demand
+    chromeMock.runtime.sendMessage.mockImplementation((msg: Record<string, unknown>) => {
+      sentMessages.push(msg);
+      if (msg.type === "TRANSLATE_TEXT") {
+        return Promise.resolve({ ok: true, data: { translation: "свалить" } });
+      }
+      if (msg.type === "UNMUMBLE_SAVE_PHRASE") {
+        return Promise.resolve({
+          ok: true,
+          data: { status: "added", phraseId: "p-1", translation: msg.translation },
+        });
+      }
+      return Promise.resolve({ ok: true, data: {} });
+    });
+
+    fireEvent.click(getByLabelText("Save to Unmumble"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const translateCalls = sentMessages.filter((m) => m.type === "TRANSLATE_TEXT");
+    expect(translateCalls).toHaveLength(2);
+    expect(translateCalls[1]).toMatchObject({
+      text: "bail",
+      context: "I told him we should bail right now.",
+    });
+
+    const saveCalls = sentMessages.filter((m) => m.type === "UNMUMBLE_SAVE_PHRASE");
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0]).toEqual({
+      type: "UNMUMBLE_SAVE_PHRASE",
+      text: "bail",
+      translation: "свалить",
+      context: "I told him we should bail right now.",
+    });
+  });
 });

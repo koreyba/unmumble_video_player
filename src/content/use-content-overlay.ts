@@ -6,7 +6,10 @@ import {
   type PlayerPreferences,
 } from "../domain/settings/preferences";
 import {
+  buildSentenceContext,
   buildSurroundingContext,
+  extractSentenceFromText,
+  sliceCueContextWindow,
   type ContextCueItem,
 } from "../domain/subtitles/context-window";
 import {
@@ -25,7 +28,7 @@ import { parseSubtitleFile } from "../domain/subtitles/vtt-parser";
 import { LruTranslationCache } from "../domain/translation/cache";
 import { buildTranslationCacheKey } from "../domain/translation/deepl-routing";
 import type { VocabularySearchMatch } from "../ports/vocabulary-provider";
-import type { ExtensionErrorPayload } from "../shared/messages";
+import type { ExtensionErrorPayload, ExtensionResponse } from "../shared/messages";
 import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
 import {
   requestOpenUnmumbleLogin,
@@ -51,6 +54,7 @@ export interface ActiveLookupState {
   readonly term: string;
   readonly contextSentence: string;
   readonly surroundingContext: string;
+  readonly translationContext: string;
   readonly startTokenId: number;
   readonly endTokenId: number;
   readonly anchor: SelectionAnchor;
@@ -124,6 +128,10 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   const cacheRef = useRef(new LruTranslationCache(200));
   const lookupSeqRef = useRef(0);
+  const inFlightTranslationRef = useRef<{
+    readonly seq: number;
+    readonly promise: Promise<ExtensionResponse<{ readonly translation: string }>>;
+  } | null>(null);
   const didAutoPauseRef = useRef(false);
   const dragAnchorRef = useRef<number | null>(null);
   const dragFocusRef = useRef<number | null>(null);
@@ -255,14 +263,16 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   }, [video]);
 
   const runLookupRequests = useCallback(
-    async (term: string, surroundingContext: string, seq: number) => {
+    async (term: string, translationContext: string, seq: number) => {
       const targetLang = preferencesRef.current.targetLanguage;
-      const cacheKey = buildTranslationCacheKey(term, surroundingContext, targetLang);
+      const cacheKey = buildTranslationCacheKey(term, translationContext, targetLang);
       const cached = cacheRef.current.get(cacheKey);
 
       const translationPromise = cached
         ? Promise.resolve({ ok: true as const, data: { translation: cached } })
-        : requestTranslation(term, surroundingContext);
+        : requestTranslation(term, translationContext);
+
+      inFlightTranslationRef.current = { seq, promise: translationPromise };
 
       const unmumblePromise = requestUnmumbleLookup(term);
 
@@ -270,6 +280,10 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         translationPromise,
         unmumblePromise,
       ]);
+
+      if (inFlightTranslationRef.current?.seq === seq) {
+        inFlightTranslationRef.current = null;
+      }
 
       if (lookupSeqRef.current !== seq) return;
 
@@ -314,13 +328,25 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
       const seq = lookupSeqRef.current + 1;
       lookupSeqRef.current = seq;
+      const currentLiveCue = liveCueRef.current;
       const surroundingContext =
-        liveCueRef.current?.surroundingContext || cue.contextSentence;
+        currentLiveCue?.surroundingContext || cue.contextSentence;
+      const contextSentence =
+        (currentLiveCue?.contextWindow
+          ? buildSentenceContext(currentLiveCue.contextWindow, {
+              selectedText: term,
+            })
+          : extractSentenceFromText(cue.rawText, term)) || cue.contextSentence;
+      const translationContext =
+        contextSentence.length >= 25
+          ? contextSentence
+          : surroundingContext || contextSentence;
 
       setLookup({
         term,
-        contextSentence: cue.contextSentence,
+        contextSentence,
         surroundingContext,
+        translationContext,
         startTokenId: Math.min(startId, endId),
         endTokenId: Math.max(startId, endId),
         anchor,
@@ -335,7 +361,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         unmumbleError: null,
       });
 
-      void runLookupRequests(term, surroundingContext, seq);
+      void runLookupRequests(term, translationContext, seq);
     },
     [cue, pauseForLookupIfNeeded, runLookupRequests],
   );
@@ -344,6 +370,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     (options?: { readonly resumePlayback?: boolean }): boolean => {
       if (!lookup) return false;
       lookupSeqRef.current += 1;
+      inFlightTranslationRef.current = null;
       setLookup(null);
       dragAnchorRef.current = null;
       dragFocusRef.current = null;
@@ -370,7 +397,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         ? { ...current, translationStatus: "loading", translationError: null }
         : null,
     );
-    void runLookupRequests(lookup.term, lookup.surroundingContext, seq);
+    void runLookupRequests(lookup.term, lookup.translationContext, seq);
   }, [lookup, runLookupRequests]);
 
   const translateFullLine = useCallback(async () => {
@@ -455,15 +482,76 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   const saveToUnmumble = useCallback(async () => {
     if (!lookup) return;
+    const activeSeq = lookupSeqRef.current;
+    const currentLookup = lookup;
+
     setLookup((current) =>
       current ? { ...current, unmumbleStatus: "saving", unmumbleError: null } : null,
     );
 
+    let resolvedTranslation = currentLookup.translation.trim();
+    if (!resolvedTranslation) {
+      const targetLang = preferencesRef.current.targetLanguage;
+      const cacheKey = buildTranslationCacheKey(
+        currentLookup.term,
+        currentLookup.translationContext,
+        targetLang,
+      );
+      const cached = cacheRef.current.get(cacheKey);
+      if (cached) {
+        resolvedTranslation = cached;
+      } else {
+        const pendingPromise =
+          inFlightTranslationRef.current?.seq === activeSeq
+            ? inFlightTranslationRef.current.promise
+            : requestTranslation(currentLookup.term, currentLookup.translationContext);
+
+        const translationRes = await pendingPromise;
+        if (lookupSeqRef.current !== activeSeq) return;
+
+        if (!translationRes.ok || !translationRes.data.translation.trim()) {
+          const errorPayload: ExtensionErrorPayload = translationRes.ok
+            ? { code: "upstream", message: "Translation returned empty text." }
+            : translationRes.error;
+          setLookup((current) =>
+            current
+              ? {
+                  ...current,
+                  translationStatus: "error",
+                  translationError: errorPayload,
+                  unmumbleStatus:
+                    errorPayload.code === "unauthorized" ? "signed_out" : "error",
+                  unmumbleError: errorPayload.message,
+                }
+              : null,
+          );
+          return;
+        }
+
+        resolvedTranslation = translationRes.data.translation.trim();
+        cacheRef.current.set(cacheKey, resolvedTranslation);
+      }
+
+      if (lookupSeqRef.current !== activeSeq) return;
+      setLookup((current) =>
+        current
+          ? {
+              ...current,
+              translationStatus: "ready",
+              translation: resolvedTranslation,
+              translationError: null,
+            }
+          : null,
+      );
+    }
+
     const res = await requestUnmumbleSave(
-      lookup.term,
-      lookup.translation,
-      lookup.contextSentence,
+      currentLookup.term,
+      resolvedTranslation,
+      currentLookup.contextSentence,
     );
+
+    if (lookupSeqRef.current !== activeSeq) return;
 
     if (!res.ok) {
       setLookup((current) =>
@@ -488,7 +576,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
             existingMatch: {
               phraseId: res.data.phraseId,
               text: current.term,
-              translation: res.data.translation || current.translation,
+              translation: res.data.translation || resolvedTranslation,
               category: "to_learn",
             },
           }
@@ -616,6 +704,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       navTarget?: { readonly cues: readonly ContextCueItem[]; readonly target: CueNavigationTarget },
     ) => {
       lookupSeqRef.current += 1;
+      inFlightTranslationRef.current = null;
       setLookup(null);
       didAutoPauseRef.current = false;
 
@@ -633,6 +722,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
           text: target.cue.text,
           surroundingContext,
           startTime: target.cue.startTime,
+          contextWindow: sliceCueContextWindow(cues, target.index, target.index),
         });
       }
 

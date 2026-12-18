@@ -1,6 +1,8 @@
 import {
   buildSurroundingContext,
+  sliceCueContextWindow,
   type ContextCueItem,
+  type CueContextWindow,
 } from "../domain/subtitles/context-window";
 import { recordObservedDomCue } from "../domain/subtitles/observed-cues";
 import { collapseSubtitleContext, sanitizeSubtitleText } from "../domain/subtitles/sanitize";
@@ -20,6 +22,7 @@ export interface LiveSubtitleCue {
   readonly text: string;
   readonly surroundingContext: string;
   readonly startTime: number | null;
+  readonly contextWindow?: CueContextWindow | null;
 }
 
 export type CueListener = (cue: LiveSubtitleCue | null) => void;
@@ -46,10 +49,16 @@ function buildContextFromTrackCues(
   track: TextTrack,
   activeCues: readonly TextTrackCue[],
   fallbackText: string,
-): string {
+): {
+  readonly surroundingContext: string;
+  readonly contextWindow: CueContextWindow | null;
+} {
   const trackCues = track.cues;
   if (!trackCues || trackCues.length === 0 || activeCues.length === 0) {
-    return collapseSubtitleContext(sanitizeSubtitleText(fallbackText));
+    return {
+      surroundingContext: collapseSubtitleContext(sanitizeSubtitleText(fallbackText)),
+      contextWindow: null,
+    };
   }
 
   const allItems: ContextCueItem[] = [];
@@ -71,13 +80,18 @@ function buildContextFromTrackCues(
   }
 
   if (activeStartIndex < 0) {
-    return collapseSubtitleContext(sanitizeSubtitleText(fallbackText));
+    return {
+      surroundingContext: collapseSubtitleContext(sanitizeSubtitleText(fallbackText)),
+      contextWindow: null,
+    };
   }
 
-  return (
-    buildSurroundingContext(allItems, activeStartIndex, activeEndIndex) ||
-    collapseSubtitleContext(sanitizeSubtitleText(fallbackText))
-  );
+  return {
+    surroundingContext:
+      buildSurroundingContext(allItems, activeStartIndex, activeEndIndex) ||
+      collapseSubtitleContext(sanitizeSubtitleText(fallbackText)),
+    contextWindow: sliceCueContextWindow(allItems, activeStartIndex, activeEndIndex),
+  };
 }
 
 interface ExtractedTrackMatch {
@@ -111,10 +125,14 @@ function extractCueFromSingleTrack(track: TextTrack): ExtractedTrackMatch | null
   if (lines.length === 0) return null;
 
   const text = lines.join("\n");
-  const surroundingContext = buildContextFromTrackCues(track, activeList, text);
+  const { surroundingContext, contextWindow } = buildContextFromTrackCues(
+    track,
+    activeList,
+    text,
+  );
   return {
     track,
-    cue: { text, surroundingContext, startTime: earliestStart },
+    cue: { text, surroundingContext, startTime: earliestStart, contextWindow },
   };
 }
 
@@ -459,6 +477,7 @@ export class VideoSubtitleBridge {
             text: cue.text,
             surroundingContext,
             startTime: cue.startTime,
+            contextWindow: sliceCueContextWindow(this.localCues, i, i),
           };
         }
       }
@@ -538,6 +557,11 @@ export class VideoSubtitleBridge {
         text: knownDomText,
         surroundingContext,
         startTime: recorded.cue.startTime,
+        contextWindow: sliceCueContextWindow(
+          this.observedDomCues,
+          recorded.index,
+          recorded.index,
+        ),
       };
     }
 
