@@ -14,7 +14,7 @@ Click words or select phrases in video subtitles to translate in context with De
 Turn any online video with subtitles into an interactive language-learning tool connected to your Unmumble vocabulary.
 
 Key features:
-Click any word or drag across multi-word phrases and idioms in video subtitles to get an instant contextual translation powered by your DeepL key.
+Click any word or drag across multi-word phrases and idioms in video subtitles to get an instant contextual translation powered by Unmumble (with an optional custom DeepL API key override).
 Optional one-click full-line translation when you want to verify the meaning of the entire sentence.
 Save words and phrases directly to your Unmumble (unmumble.online) vocabulary together with the subtitle sentence for later practice, with automatic detection of phrases you already saved.
 Step backward or forward between subtitle phrases using the hover buttons or keyboard shortcuts (Left/Right arrows to switch phrases, R to repeat the current line, S to hide or show subtitles).
@@ -22,10 +22,10 @@ Customize subtitle appearance to fit any video: proportional font size (14–64p
 Upload your own local .srt or .vtt subtitle file when a video does not include captions.
 
 How to use:
-1. Click the Unmumble icon in the Chrome toolbar, enter your DeepL API key (Free or Pro), and sign in to unmumble.online.
+1. Click the Unmumble icon in the Chrome toolbar and sign in to your Unmumble account with Google.
 2. Open any webpage with an HTML5 video and enable subtitles in the player (or upload a local .srt/.vtt file).
 3. Click or drag across any words in the subtitles to translate and save them to your vocabulary.
-4. Use the "This site" toggle in the popup anytime to disable or re-enable subtitles on a specific website, or click "Enable all" to restore all muted sites.
+4. Use the "This site" toggle in the popup anytime to disable or re-enable subtitles on a specific website, or click "Enable all" to restore all muted sites. Optional: enter your own DeepL API key in the popup if you prefer to translate directly with your personal key.
 
 Privacy and permissions:
 The extension activates only when an HTML5 video with subtitles is present on a webpage and can be toggled off globally or per site from the popup. Your DeepL API key, muted sites list, and appearance preferences stay stored locally on your device. No analytics, tracking, or browsing history are collected.
@@ -64,9 +64,9 @@ Use neutral, copyright-free sample video (for example, Blender Open Movies such 
 |------------|------|---------------|
 | `storage` | permissions | Stores the user's subtitle display preferences (font size, backdrop opacity, text color, width, position, Freeze position, auto-pause, target translation language, per-site disabled host list) and their user-supplied DeepL API key locally on the device (`chrome.storage.local`). |
 | `activeTab` | permissions | Reads the active tab's hostname when the user opens the extension popup so the popup can show the per-site "This site" enable/disable toggle for the current website without requiring the broader `tabs` permission. |
-| `https://unmumble.online/*` | host_permissions | Checks the user's existing sign-in status (`GET /api/me`), checks whether a selected phrase is already in the user's vocabulary (`GET /api/phrases`), and saves new words/phrases with their subtitle sentence (`POST /api/phrases`) when the user clicks Save. |
-| `https://api-free.deepl.com/*` | host_permissions | Translates user-selected subtitle words, phrases, or lines in context using the user's own DeepL Free API key when the user clicks a subtitle word or requests a line translation. |
-| `https://api.deepl.com/*` | host_permissions | Translates user-selected subtitle words, phrases, or lines in context using the user's own DeepL Pro API key when the user clicks a subtitle word or requests a line translation. |
+| `https://unmumble.online/*` | host_permissions | Verifies the user's required Unmumble sign-in (`GET /api/me`), translates user-selected subtitle phrases via Unmumble's built-in translator (`POST /api/translate`), checks whether a phrase is already saved (`GET /api/phrases`), and saves new vocabulary with its subtitle sentence (`POST /api/phrases`). |
+| `https://api-free.deepl.com/*` | host_permissions | Optional override: translates user-selected subtitle words, phrases, or lines directly via DeepL Free if the user chooses to configure their own DeepL Free API key in the popup. |
+| `https://api.deepl.com/*` | host_permissions | Optional override: translates user-selected subtitle words, phrases, or lines directly via DeepL Pro if the user chooses to configure their own DeepL Pro API key in the popup. |
 | `https://*/*`, `http://*/*` | content_scripts | Automatically detects HTML5 `<video>` elements (including embedded iframe players such as YouTube, Plyr, Video.js, and PlayerJS) on any website the user watches videos on so interactive subtitles work out of the box without manual site setup. No page data is read or transmitted unless the user clicks a subtitle word. |
 
 ## Privacy & Data Use

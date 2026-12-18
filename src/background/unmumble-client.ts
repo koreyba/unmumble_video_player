@@ -2,6 +2,7 @@ import { findExactVocabularyMatch } from "../domain/vocabulary/matching";
 import type {
   SaveVocabularyInput,
   SaveVocabularyResult,
+  UnmumbleTranslateInput,
   UnmumbleUser,
   VocabularyProvider,
   VocabularySearchMatch,
@@ -46,6 +47,11 @@ interface CreatePhraseApiResponse {
   readonly id?: unknown;
   readonly translation?: unknown;
   readonly created?: unknown;
+  readonly error?: unknown;
+}
+
+interface TranslateApiResponse {
+  readonly translation?: unknown;
   readonly error?: unknown;
 }
 
@@ -170,6 +176,70 @@ export class UnmumbleClient implements VocabularyProvider {
       translation:
         typeof payload?.translation === "string" ? payload.translation : translation,
     };
+  }
+
+  async translate(input: UnmumbleTranslateInput): Promise<string> {
+    const text = input.text.trim().replace(/\s+/g, " ");
+    const context = input.context.trim().replace(/\s+/g, " ").slice(0, 1000);
+
+    if (!text) {
+      throw new UnmumbleClientError("validation", "Select a word or phrase to translate.");
+    }
+
+    const response = await this.request(`${UNMUMBLE_ORIGIN}/api/translate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        text,
+        ...(context && context.toLowerCase() !== text.toLowerCase() ? { context } : {}),
+        ...(input.targetLanguage ? { targetLang: input.targetLanguage } : {}),
+      }),
+    });
+
+    const payload = (await response.json().catch(() => null)) as TranslateApiResponse | null;
+
+    if (response.status === 401) {
+      throw new UnmumbleClientError(
+        "unauthorized",
+        "Sign in with Google on unmumble.online to translate subtitles.",
+      );
+    }
+
+    if (response.status === 403) {
+      throw new UnmumbleClientError(
+        "upstream",
+        typeof payload?.error === "string" && payload.error.trim().length > 0
+          ? payload.error
+          : "Translation request was blocked by unmumble.online.",
+      );
+    }
+
+    if (response.status === 503) {
+      throw new UnmumbleClientError(
+        "not_configured",
+        typeof payload?.error === "string" && payload.error.trim().length > 0
+          ? payload.error
+          : "Translation is not configured on unmumble.online yet.",
+      );
+    }
+
+    if (!response.ok) {
+      const msg =
+        typeof payload?.error === "string" && payload.error.trim().length > 0
+          ? payload.error
+          : `Could not translate via Unmumble (HTTP ${response.status}).`;
+      throw new UnmumbleClientError("upstream", msg);
+    }
+
+    const translated =
+      typeof payload?.translation === "string" ? payload.translation.trim() : "";
+    if (!translated) {
+      throw new UnmumbleClientError("upstream", "Unmumble returned an empty translation.");
+    }
+
+    return translated;
   }
 
   private async request(url: string, init: RequestInit): Promise<Response> {

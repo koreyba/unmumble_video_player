@@ -4,6 +4,7 @@ import type {
   TranslateResponse,
   UnmumbleLookupResponse,
   UnmumbleSaveResponse,
+  UnmumbleStatusResponse,
 } from "../shared/messages";
 
 async function sendMessage<T>(request: ExtensionRequest): Promise<ExtensionResponse<T>> {
@@ -57,6 +58,10 @@ export async function requestUnmumbleSave(
     translation,
     context,
   });
+}
+
+export async function requestUnmumbleStatus(): Promise<UnmumbleStatusResponse> {
+  return sendMessage({ type: "UNMUMBLE_STATUS" });
 }
 
 export async function requestOpenUnmumbleLogin(): Promise<void> {

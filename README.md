@@ -23,8 +23,8 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 3. Enable **Developer mode** (top right).
 4. Click **Load unpacked** and select the `dist/` folder of this repository.
 5. Click the **Unmumble Subtitle Companion** icon in the Chrome toolbar:
-   - Sign in with Google on `unmumble.online` (if not already signed in).
-   - Paste your DeepL API key (stored locally only on your device).
+   - Sign in with Google on `unmumble.online` (required to activate interactive subtitles, built-in translation, and vocabulary saving).
+   - Optionally click **Custom key** in the popup to override translation with your own DeepL API key.
    - Optionally disable specific websites via the **This site** toggle (and restore all anytime via **Enable all**).
 
 ## Package for Chrome Web Store

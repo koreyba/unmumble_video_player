@@ -32,6 +32,7 @@ import {
   requestTranslation,
   requestUnmumbleLookup,
   requestUnmumbleSave,
+  requestUnmumbleStatus,
 } from "./messaging";
 import {
   setNativeCueSuppressed,
@@ -113,6 +114,7 @@ function mergeRects(a: SelectionAnchor, b: SelectionAnchor): SelectionAnchor {
 
 export function useContentOverlay(bridge: VideoSubtitleBridge) {
   const [preferences, setPreferences] = useState<PlayerPreferences>(DEFAULT_PREFERENCES);
+  const [isSignedIn, setIsSignedIn] = useState(false);
   const [liveCue, setLiveCue] = useState<LiveSubtitleCue | null>(null);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
   const [localFileName, setLocalFileName] = useState<string | null>(null);
@@ -147,11 +149,22 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   }, [video.ownerDocument]);
 
   const isActiveOnSite =
-    preferences.enabled && !isAnyHostDisabled(preferences.disabledHosts, frameHosts);
+    isSignedIn &&
+    preferences.enabled &&
+    !isAnyHostDisabled(preferences.disabledHosts, frameHosts);
 
-  // Load initial preferences & react to live popup updates
+  // Load initial preferences, verify mandatory Unmumble sign-in, and react to updates
   useEffect(() => {
     let active = true;
+    const doc = video.ownerDocument;
+    const win = doc.defaultView ?? window;
+
+    const refreshAuthStatus = async () => {
+      const res = await requestUnmumbleStatus();
+      if (!active) return;
+      setIsSignedIn(Boolean(res.ok && res.data.user));
+    };
+
     void (async () => {
       try {
         const stored = await chrome.storage.local.get(STORAGE_KEYS.PREFERENCES);
@@ -161,6 +174,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       } catch {
         // Fallback to defaults if storage unavailable
       }
+      await refreshAuthStatus();
     })();
 
     const handleStorageChange = (
@@ -177,12 +191,22 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       }
     };
 
+    const handleVisibilityOrFocus = () => {
+      if (doc.visibilityState === "visible") {
+        void refreshAuthStatus();
+      }
+    };
+
     chrome.storage.onChanged.addListener(handleStorageChange);
+    doc.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    win.addEventListener("focus", handleVisibilityOrFocus);
     return () => {
       active = false;
       chrome.storage.onChanged.removeListener(handleStorageChange);
+      doc.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      win.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, []);
+  }, [video.ownerDocument]);
 
   // Subscribe to live cues & toggle native ::cue suppression cleanly.
   // While a phrase-navigation seek is settling, ignore transient null cues so the

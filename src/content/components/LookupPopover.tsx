@@ -64,7 +64,8 @@ export function LookupPopover({
           <p className="um-status-text um-status-text--error">
             {lookup.translationError?.message ?? "Translation failed."}
           </p>
-          {lookup.translationError?.code !== "not_configured" ? (
+          {lookup.translationError?.code !== "not_configured" &&
+          lookup.translationError?.code !== "unauthorized" ? (
             <button
               type="button"
               className="um-btn-secondary"

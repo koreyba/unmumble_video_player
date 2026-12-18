@@ -4,7 +4,7 @@ import type { ContextCueItem } from "../domain/subtitles/context-window";
 import { ContentApp } from "./components/ContentApp";
 import type { CueListener, LiveSubtitleCue, VideoSubtitleBridge } from "./video-subtitle-bridge";
 
-function installChromeMock() {
+function installChromeMock(signedIn = true) {
   const listeners: Array<() => void> = [];
   const chromeMock = {
     storage: {
@@ -18,7 +18,19 @@ function installChromeMock() {
       },
     },
     runtime: {
-      sendMessage: vi.fn(async () => ({ ok: true, data: {} })),
+      sendMessage: vi.fn(async (msg: { type?: string }) => {
+        if (msg?.type === "UNMUMBLE_STATUS") {
+          return {
+            ok: true,
+            data: {
+              user: signedIn
+                ? { id: "u1", email: "user@gmail.com", name: "Denys" }
+                : null,
+            },
+          };
+        }
+        return { ok: true, data: {} };
+      }),
     },
   };
   Object.defineProperty(globalThis, "chrome", {
@@ -192,5 +204,33 @@ describe("ContentApp phrase navigation stability", () => {
     expect(paused).toBe(false);
 
     wrapper.remove();
+  });
+
+  it("stays inactive when the user is not signed in to Unmumble", async () => {
+    installChromeMock(false);
+    const video = document.createElement("video");
+    const fakeBridge = {
+      getVideo: () => video,
+      getOrderedCues: () => [{ startTime: 1, endTime: 4, text: "Locked line" }],
+      setLocalCues: vi.fn(),
+      hasLocalCues: () => false,
+      syncPlayerContainer: vi.fn(),
+      destroy: vi.fn(),
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: "Locked line",
+          surroundingContext: "Locked line",
+          startTime: 1,
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container } = render(<ContentApp bridge={fakeBridge} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".um-sub-box")).toBeNull();
   });
 });

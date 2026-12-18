@@ -119,7 +119,49 @@ export function PopupApp() {
     await chrome.tabs.create({ url: `${UNMUMBLE_ORIGIN}/library` });
   };
 
-  const showKeyForm = !hasDeepLKey || editingKey;
+  const showKeyForm = editingKey;
+
+  if (!loading && !unmumbleUser) {
+    return (
+      <main className="popup">
+        <header className="popup-head">
+          <div className="brand">
+            <UnmumbleGirlIcon size={24} />
+            <h1 className="brand-name">Unmumble</h1>
+          </div>
+        </header>
+
+        <section className="section auth-gate" aria-label="Sign in required">
+          <p className="auth-gate-copy">
+            Sign in to Unmumble to activate interactive subtitles, contextual translation,
+            and one-click vocabulary saving.
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              className="btn-cta btn-cta--flex"
+              onClick={() => {
+                void handleOpenUnmumbleLogin();
+              }}
+            >
+              Sign in with Google
+            </button>
+            <button
+              type="button"
+              className="icon-refresh"
+              aria-label="Check sign-in status"
+              title="I signed in — refresh"
+              onClick={() => {
+                void loadState();
+              }}
+            >
+              ↻
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="popup">
@@ -351,8 +393,8 @@ export function PopupApp() {
             <input
               type="password"
               className="input"
-              aria-label="DeepL API key"
-              placeholder="DeepL API key"
+              aria-label="Custom DeepL API key"
+              placeholder="Custom DeepL API key"
               value={keyInput}
               onChange={(event) => setKeyInput(event.target.value)}
             />
@@ -366,24 +408,23 @@ export function PopupApp() {
             >
               Save
             </button>
-            {editingKey ? (
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  setEditingKey(false);
-                  setKeyInput("");
-                }}
-              >
-                ×
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="link-btn"
+              aria-label="Cancel"
+              onClick={() => {
+                setEditingKey(false);
+                setKeyInput("");
+              }}
+            >
+              ×
+            </button>
           </div>
-        ) : (
+        ) : hasDeepLKey ? (
           <div className="row">
             <span className="status-inline">
               <span className="dot dot--ok" />
-              <span className="label">DeepL key</span>
+              <span className="label">Custom DeepL key</span>
             </span>
             <span className="inline-actions">
               <button
@@ -400,9 +441,24 @@ export function PopupApp() {
                   void handleDeleteDeepLKey();
                 }}
               >
-                Remove
+                Use default
               </button>
             </span>
+          </div>
+        ) : (
+          <div className="row">
+            <span className="status-inline">
+              <span className="dot dot--ok" />
+              <span className="label">Unmumble translator</span>
+            </span>
+            <button
+              type="button"
+              className="link-btn"
+              title="Optional: use your own DeepL API key instead of Unmumble's built-in translator"
+              onClick={() => setEditingKey(true)}
+            >
+              Custom key
+            </button>
           </div>
         )}
       </section>

@@ -143,31 +143,93 @@ describe("UnmumbleClient", () => {
       client.savePhrase({ text: "test", translation: "тест", context: "" }),
     ).rejects.toMatchObject({ code: "unauthorized" } satisfies Partial<UnmumbleClientError>);
   });
+
+  it("translates via /api/translate with context and targetLang", async () => {
+    const mockFetch = vi.fn(async () => jsonResponse({ translation: "выручка" }));
+    const client = new UnmumbleClient(mockFetch);
+
+    const translated = await client.translate({
+      text: "revenue",
+      context: "All the revenue goes here.",
+      targetLanguage: "RU",
+    });
+
+    expect(translated).toBe("выручка");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://unmumble.online/api/translate",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        body: JSON.stringify({
+          text: "revenue",
+          context: "All the revenue goes here.",
+          targetLang: "RU",
+        }),
+      }),
+    );
+  });
 });
 
 describe("routeExtensionMessage", () => {
-  it("returns not_configured when DeepL key is missing", async () => {
+  it("requires Unmumble sign-in before translating even if a custom DeepL key is saved", async () => {
     const storage = new InMemoryStorage();
+    await storage.setDeepLKey("my-free-key:fx");
+    const signedOutUnmumble = new UnmumbleClient(async () => jsonResponse({ error: "Auth" }, 401));
+
     const res = await routeExtensionMessage(
       { type: "TRANSLATE_TEXT", text: "revenue", context: "all the revenue?" },
       {
         storage,
         deepl: new DeepLClient(vi.fn()),
-        unmumble: new UnmumbleClient(vi.fn()),
+        unmumble: signedOutUnmumble,
         openLoginTab: vi.fn(async () => {}),
       },
     );
 
     expect(res).toEqual({
       ok: false,
-      error: expect.objectContaining({ code: "not_configured" }),
+      error: expect.objectContaining({ code: "unauthorized" }),
     });
   });
 
-  it("reads DeepL key from storage and translates via DeepLClient", async () => {
+  it("uses Unmumble server translation by default when signed in and no custom DeepL key is set", async () => {
+    const storage = new InMemoryStorage();
+    const unmumbleFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/me")) {
+        return jsonResponse({ user: { id: "u1", email: "user@gmail.com", name: "Denys" } });
+      }
+      if (url.endsWith("/api/translate")) {
+        return jsonResponse({ translation: "выручка" });
+      }
+      return jsonResponse({}, 404);
+    });
+    const deeplFetch = vi.fn();
+
+    const res = await routeExtensionMessage(
+      { type: "TRANSLATE_TEXT", text: "revenue", context: "all the revenue?" },
+      {
+        storage,
+        deepl: new DeepLClient(deeplFetch),
+        unmumble: new UnmumbleClient(unmumbleFetch),
+        openLoginTab: vi.fn(async () => {}),
+      },
+    );
+
+    expect(res).toEqual({ ok: true, data: { translation: "выручка" } });
+    expect(deeplFetch).not.toHaveBeenCalled();
+  });
+
+  it("uses custom DeepL key override via DeepLClient when signed in and a custom key is set", async () => {
     const storage = new InMemoryStorage();
     await storage.setDeepLKey("my-free-key:fx");
-    const mockFetch = vi.fn(async () =>
+    const unmumbleFetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/api/me")) {
+        return jsonResponse({ user: { id: "u1", email: "user@gmail.com", name: "Denys" } });
+      }
+      return jsonResponse({}, 404);
+    });
+    const deeplFetch = vi.fn(async () =>
       jsonResponse({ translations: [{ text: "выручка" }] }),
     );
 
@@ -175,12 +237,13 @@ describe("routeExtensionMessage", () => {
       { type: "TRANSLATE_TEXT", text: "revenue", context: "all the revenue?" },
       {
         storage,
-        deepl: new DeepLClient(mockFetch),
-        unmumble: new UnmumbleClient(vi.fn()),
+        deepl: new DeepLClient(deeplFetch),
+        unmumble: new UnmumbleClient(unmumbleFetch),
         openLoginTab: vi.fn(async () => {}),
       },
     );
 
     expect(res).toEqual({ ok: true, data: { translation: "выручка" } });
+    expect(deeplFetch).toHaveBeenCalledTimes(1);
   });
 });

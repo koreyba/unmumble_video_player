@@ -23,8 +23,15 @@ export interface SaveVocabularyResult {
   readonly translation: string;
 }
 
+export interface UnmumbleTranslateInput {
+  readonly text: string;
+  readonly context: string;
+  readonly targetLanguage: string;
+}
+
 export interface VocabularyProvider {
   getCurrentUser(): Promise<UnmumbleUser | null>;
   findSavedPhrase(term: string): Promise<VocabularySearchMatch | null>;
   savePhrase(input: SaveVocabularyInput): Promise<SaveVocabularyResult>;
+  translate(input: UnmumbleTranslateInput): Promise<string>;
 }

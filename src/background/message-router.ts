@@ -32,25 +32,35 @@ export async function routeExtensionMessage(
   try {
     switch (request.type) {
       case "TRANSLATE_TEXT": {
-        const [apiKey, preferences] = await Promise.all([
+        const [user, customApiKey, preferences] = await Promise.all([
+          deps.unmumble.getCurrentUser(),
           deps.storage.getDeepLKey(),
           deps.storage.getPreferences(),
         ]);
-        if (!apiKey) {
+
+        if (!user) {
           return {
             ok: false,
             error: {
-              code: "not_configured",
-              message: "Add your DeepL API key in the Unmumble extension popup.",
+              code: "unauthorized",
+              message: "Sign in to Unmumble to translate subtitles.",
             },
           };
         }
-        const translation = await deps.deepl.translate({
-          apiKey,
-          text: request.text,
-          context: request.context,
-          targetLanguage: request.targetLanguage ?? preferences.targetLanguage,
-        });
+
+        const targetLanguage = request.targetLanguage ?? preferences.targetLanguage;
+        const translation = customApiKey
+          ? await deps.deepl.translate({
+              apiKey: customApiKey,
+              text: request.text,
+              context: request.context,
+              targetLanguage,
+            })
+          : await deps.unmumble.translate({
+              text: request.text,
+              context: request.context,
+              targetLanguage,
+            });
         return { ok: true, data: { translation } };
       }
 
