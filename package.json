@@ -1,8 +1,8 @@
 {
   "name": "unmumble-video-player",
   "private": true,
-  "version": "0.1.0",
-  "description": "Manifest V3 Chrome extension for interactive subtitles, contextual DeepL translation, and one-click saving to Unmumble.",
+  "version": "0.1.2",
+  "description": "Manifest V3 Chrome extension for interactive subtitles, contextual translation, and one-click saving to Unmumble.",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node scripts/build-extension.mjs",

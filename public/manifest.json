@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Unmumble Subtitle Companion",
-  "version": "0.1.0",
-  "description": "Click words or select phrases in video subtitles to translate in context with DeepL and save them to your Unmumble vocabulary.",
+  "name": "Unmumble — Translate Subtitles as You Watch",
+  "short_name": "Unmumble",
+  "version": "0.1.2",
+  "description": "Click a word or select a phrase in video subtitles to translate it in context and save it to your Unmumble vocabulary.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Unmumble Subtitle Companion",
+    "default_title": "Unmumble Subtitles",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",

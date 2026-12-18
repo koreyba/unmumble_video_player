@@ -13,7 +13,7 @@ if (!fs.existsSync(manifestPath)) {
 
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 const version = manifest.version ?? "0.0.0";
-const archiveName = `unmumble-subtitle-companion-v${version}.zip`;
+const archiveName = `unmumble-subtitles-v${version}.zip`;
 const outputPath = path.join(rootDir, archiveName);
 
 if (fs.existsSync(outputPath)) {

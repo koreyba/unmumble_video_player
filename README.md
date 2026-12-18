@@ -1,4 +1,4 @@
-# Unmumble Subtitle Companion (Chrome Extension MV3)
+# Unmumble — Translate Subtitles as You Watch (Chrome Extension MV3)
 
 A Manifest V3 Chrome extension for learning languages from HTML5 web videos with instant contextual DeepL translation and one-click saving to [unmumble.online](https://unmumble.online).
 
@@ -22,7 +22,7 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 2. Open `chrome://extensions` in Chrome.
 3. Enable **Developer mode** (top right).
 4. Click **Load unpacked** and select the `dist/` folder of this repository.
-5. Click the **Unmumble Subtitle Companion** icon in the Chrome toolbar:
+5. Click the **Unmumble Subtitles** icon in the Chrome toolbar:
    - Sign in with Google on `unmumble.online` (required to activate interactive subtitles, built-in translation, and vocabulary saving).
    - Optionally click **Custom key** in the popup to override translation with your own DeepL API key.
    - Optionally disable specific websites via the **This site** toggle (and restore all anytime via **Enable all**).
@@ -33,7 +33,7 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 npm run package
 ```
 
-Creates a clean `unmumble-subtitle-companion-v<version>.zip` from `dist/`. See [CHROMEWEBSTORE.md](./CHROMEWEBSTORE.md) for the full store listing, permission justifications, privacy disclosure, and publishing checklist.
+Creates a clean `unmumble-subtitles-v<version>.zip` from `dist/`. See [CHROMEWEBSTORE.md](./CHROMEWEBSTORE.md) for the full store listing, permission justifications, privacy disclosure, and publishing checklist.
 
 ## Development & Tests
 
