@@ -11,7 +11,7 @@ import type { ExtensionErrorCode } from "../shared/messages";
 import type { FetchLike } from "./deepl-client";
 
 export const UNMUMBLE_ORIGIN = "https://unmumble.online";
-export const UNMUMBLE_LOGIN_URL = `${UNMUMBLE_ORIGIN}/login`;
+export const UNMUMBLE_LOGIN_URL = `${UNMUMBLE_ORIGIN}/`;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export class UnmumbleClientError extends Error {
@@ -99,7 +99,7 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401 || response.status === 403) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in with Google on unmumble.online to connect your vocabulary.",
+        "Sign in on unmumble.online to connect your vocabulary.",
       );
     }
 
@@ -157,7 +157,7 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401 || response.status === 403) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in with Google on unmumble.online to save words.",
+        "Sign in on unmumble.online to save words.",
       );
     }
 
@@ -203,7 +203,7 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in with Google on unmumble.online to translate subtitles.",
+        "Sign in on unmumble.online to translate subtitles.",
       );
     }
 

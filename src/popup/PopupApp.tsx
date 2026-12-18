@@ -133,8 +133,8 @@ export function PopupApp() {
 
         <section className="section auth-gate" aria-label="Sign in required">
           <p className="auth-gate-copy">
-            Sign in to Unmumble to activate interactive subtitles, contextual translation,
-            and one-click vocabulary saving.
+            Sign in on unmumble.online to activate interactive subtitles, contextual
+            translation, and one-click vocabulary saving.
           </p>
           <div className="row">
             <button
@@ -144,7 +144,7 @@ export function PopupApp() {
                 void handleOpenUnmumbleLogin();
               }}
             >
-              Sign in with Google
+              Sign in on Unmumble
             </button>
             <button
               type="button"
@@ -502,7 +502,7 @@ export function PopupApp() {
                 void handleOpenUnmumbleLogin();
               }}
             >
-              Sign in with Google
+              Sign in on Unmumble
             </button>
             <button
               type="button"

@@ -111,7 +111,7 @@ export function LookupPopover({
             onClick={onOpenUnmumbleLogin}
           >
             <UnmumbleGirlIcon size={20} />
-            <span>Sign in with Google</span>
+            <span>Sign in on Unmumble</span>
           </button>
         ) : lookup.unmumbleStatus === "saved" ? (
           <span
