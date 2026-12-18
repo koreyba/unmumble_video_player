@@ -4,12 +4,7 @@ export interface UnmumbleUser {
   readonly name: string;
 }
 
-export interface VocabularySearchMatch {
-  readonly phraseId: string;
-  readonly text: string;
-  readonly translation: string;
-  readonly category: string;
-}
+export type VocabularySearchMatch = "saved" | "partial" | "none";
 
 export interface SaveVocabularyInput {
   readonly text: string;
@@ -31,7 +26,7 @@ export interface UnmumbleTranslateInput {
 
 export interface VocabularyProvider {
   getCurrentUser(): Promise<UnmumbleUser | null>;
-  findSavedPhrase(term: string): Promise<VocabularySearchMatch | null>;
+  findSavedPhrase(term: string, translation: string): Promise<VocabularySearchMatch>;
   savePhrase(input: SaveVocabularyInput): Promise<SaveVocabularyResult>;
   translate(input: UnmumbleTranslateInput): Promise<string>;
 }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Unmumble — Translate Subtitles as You Watch",
   "short_name": "Unmumble",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Click a word or select a phrase in video subtitles to translate it in context and save it to your Unmumble vocabulary.",
   "icons": {
     "16": "icons/icon-16.png",

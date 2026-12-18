@@ -33,6 +33,7 @@ export type ExtensionRequest =
   | {
       readonly type: "UNMUMBLE_LOOKUP_PHRASE";
       readonly term: string;
+      readonly translation: string;
     }
   | {
       readonly type: "UNMUMBLE_SAVE_PHRASE";
@@ -71,8 +72,7 @@ export type ExtensionResponse<T> =
 export type TranslateResponse = ExtensionResponse<{ readonly translation: string }>;
 export type UnmumbleStatusResponse = ExtensionResponse<{ readonly user: UnmumbleUser | null }>;
 export type UnmumbleLookupResponse = ExtensionResponse<{
-  readonly signedIn: boolean;
-  readonly match: VocabularySearchMatch | null;
+  readonly match: VocabularySearchMatch;
 }>;
 export type UnmumbleSaveResponse = ExtensionResponse<SaveVocabularyResult>;
 export type SettingsStateResponse = ExtensionResponse<SettingsStatePayload>;

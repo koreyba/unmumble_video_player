@@ -1,4 +1,3 @@
-import { findExactVocabularyMatch } from "../domain/vocabulary/matching";
 import type {
   SaveVocabularyInput,
   SaveVocabularyResult,
@@ -32,15 +31,13 @@ interface MeApiResponse {
   };
 }
 
-interface RawPhraseRecord {
-  readonly id?: unknown;
-  readonly text?: unknown;
-  readonly translation?: unknown;
-  readonly status?: unknown;
-}
-
-interface ListPhrasesApiResponse {
-  readonly phrases?: readonly RawPhraseRecord[];
+function phrasePair(term: string, translation: string) {
+  const cleanText = term.trim().replace(/\s+/g, " ");
+  const cleanTranslation = translation.trim().replace(/\s+/g, " ");
+  if (!cleanText || !cleanTranslation) {
+    throw new UnmumbleClientError("validation", "Enter a phrase and a translation.");
+  }
+  return { text: cleanText, translation: cleanTranslation };
 }
 
 interface CreatePhraseApiResponse {
@@ -91,9 +88,11 @@ export class UnmumbleClient implements VocabularyProvider {
     };
   }
 
-  async findSavedPhrase(term: string): Promise<VocabularySearchMatch | null> {
-    const response = await this.request(`${UNMUMBLE_ORIGIN}/api/phrases`, {
-      method: "GET",
+  async findSavedPhrase(term: string, translation: string): Promise<VocabularySearchMatch> {
+    const response = await this.request(`${UNMUMBLE_ORIGIN}/api/phrases/lookup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(phrasePair(term, translation)),
     });
 
     if (response.status === 401 || response.status === 403) {
@@ -106,41 +105,21 @@ export class UnmumbleClient implements VocabularyProvider {
     if (!response.ok) {
       throw new UnmumbleClientError(
         "upstream",
-        `Could not read Unmumble vocabulary (HTTP ${response.status}).`,
+        `Could not check your vocabulary (HTTP ${response.status}).`,
       );
     }
 
-    const payload = (await response.json().catch(() => null)) as ListPhrasesApiResponse | null;
-    const rawList = Array.isArray(payload?.phrases) ? payload.phrases : [];
-
-    const activeSaved: VocabularySearchMatch[] = [];
-    for (const row of rawList) {
-      if (
-        typeof row.id === "string" &&
-        typeof row.text === "string" &&
-        typeof row.status === "string" &&
-        row.status !== "pick"
-      ) {
-        activeSaved.push({
-          phraseId: row.id,
-          text: row.text,
-          translation: typeof row.translation === "string" ? row.translation : "",
-          category: row.status,
-        });
-      }
+    const payload = (await response.json().catch(() => null)) as { match?: unknown } | null;
+    const match = payload?.match;
+    if (match !== "saved" && match !== "partial" && match !== "none") {
+      throw new UnmumbleClientError("upstream", "Could not verify this translation.");
     }
-
-    return findExactVocabularyMatch(term, activeSaved);
+    return match;
   }
 
   async savePhrase(input: SaveVocabularyInput): Promise<SaveVocabularyResult> {
-    const text = input.text.trim().replace(/\s+/g, " ");
-    const translation = input.translation.trim().replace(/\s+/g, " ");
+    const pair = phrasePair(input.text, input.translation);
     const context = input.context.trim().replace(/\s+/g, " ").slice(0, 1000);
-
-    if (!text) {
-      throw new UnmumbleClientError("validation", "Phrase text cannot be empty.");
-    }
 
     const response = await this.request(`${UNMUMBLE_ORIGIN}/api/phrases`, {
       method: "POST",
@@ -148,8 +127,7 @@ export class UnmumbleClient implements VocabularyProvider {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        text,
-        ...(translation ? { translation } : {}),
+        ...pair,
         ...(context ? { context } : {}),
       }),
     });
@@ -170,11 +148,14 @@ export class UnmumbleClient implements VocabularyProvider {
       throw new UnmumbleClientError("upstream", msg);
     }
 
+    if (typeof payload?.id !== "string" || !payload.id.trim()) {
+      throw new UnmumbleClientError("upstream", "Unmumble did not confirm the save.");
+    }
     return {
-      status: payload?.created === false ? "existing" : "added",
-      phraseId: typeof payload?.id === "string" ? payload.id : "",
+      status: payload.created === false ? "existing" : "added",
+      phraseId: payload.id,
       translation:
-        typeof payload?.translation === "string" ? payload.translation : translation,
+        typeof payload.translation === "string" ? payload.translation : pair.translation,
     };
   }
 

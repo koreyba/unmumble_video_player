@@ -101,40 +101,68 @@ describe("UnmumbleClient", () => {
     expect(await signedOutClient.getCurrentUser()).toBeNull();
   });
 
-  it("finds saved phrases ignoring catalog pick items and saves new phrases with context", async () => {
-    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/phrases") && init?.method === "GET") {
-        return jsonResponse({
-          phrases: [
-            { id: "p-pick", text: "give up", translation: "сдаваться", status: "pick" },
-            { id: "p-saved", text: "revenue", translation: "выручка", status: "to_learn" },
-          ],
-        });
-      }
-      if (url.endsWith("/api/phrases") && init?.method === "POST") {
-        return jsonResponse(
-          { id: "p-new", translation: "сдаваться", created: true },
-          201,
-        );
-      }
-      return jsonResponse({}, 404);
-    });
-
+  it.each(["saved", "partial", "none"])("looks up the translation on the server (%s)", async (match) => {
+    const mockFetch = vi.fn(async () => jsonResponse({ match }));
     const client = new UnmumbleClient(mockFetch);
-    expect(await client.findSavedPhrase("give up")).toBeNull();
-    expect((await client.findSavedPhrase("Revenue"))?.phraseId).toBe("p-saved");
+    expect(await client.findSavedPhrase("  run ", " руководить,   управлять ")).toBe(match);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://unmumble.online/api/phrases/lookup",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "run", translation: "руководить, управлять" }),
+      }),
+    );
+  });
 
-    const saved = await client.savePhrase({
+  it("rejects empty translations without sending a lookup or a save", async () => {
+    const mockFetch = vi.fn();
+    const client = new UnmumbleClient(mockFetch);
+    await expect(client.findSavedPhrase("run", " ")).rejects.toMatchObject({ code: "validation" });
+    await expect(client.savePhrase({ text: "run", translation: " ", context: "" }))
+      .rejects.toMatchObject({ code: "validation" });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403, 429, 500])("does not treat a lookup error (%i) as a new translation", async (status) => {
+    const client = new UnmumbleClient(async () => jsonResponse({}, status));
+    await expect(client.findSavedPhrase("run", "бегать")).rejects.toMatchObject({
+      code: [401, 403].includes(status) ? "unauthorized" : "upstream",
+    });
+  });
+
+  it("does not interpret malformed responses as a match or a successful save", async () => {
+    const client = new UnmumbleClient(async () => jsonResponse({ match: true }));
+    await expect(client.findSavedPhrase("run", "бегать")).rejects.toMatchObject({ code: "upstream" });
+    await expect(client.savePhrase({ text: "run", translation: "бегать", context: "" }))
+      .rejects.toMatchObject({ code: "upstream" });
+  });
+
+  it.each([200, 201])("accepts a confirmed save (%i) with a sentence", async (status) => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({ id: "p-new", translation: "сдаваться", created: status === 201 }, status),
+    );
+    const client = new UnmumbleClient(mockFetch);
+    const input = {
       text: "give up",
       translation: "сдаваться",
       context: "Never give up on it.",
-    });
-    expect(saved).toEqual({
-      status: "added",
+    };
+    expect(await client.savePhrase(input)).toEqual({
+      status: status === 201 ? "added" : "existing",
       phraseId: "p-new",
       translation: "сдаваться",
     });
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://unmumble.online/api/phrases",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        body: JSON.stringify(input),
+      }),
+    );
   });
 
   it("throws unauthorized when saving without session", async () => {
@@ -171,6 +199,26 @@ describe("UnmumbleClient", () => {
 });
 
 describe("routeExtensionMessage", () => {
+  it("passes the translation to the vocabulary lookup", async () => {
+    const fetch = vi.fn(async () => jsonResponse({ match: "partial" }));
+    const res = await routeExtensionMessage(
+      { type: "UNMUMBLE_LOOKUP_PHRASE", term: "run", translation: "управлять, заведовать" },
+      {
+        storage: new InMemoryStorage(),
+        deepl: new DeepLClient(vi.fn()),
+        unmumble: new UnmumbleClient(fetch),
+        openLoginTab: vi.fn(),
+      },
+    );
+    expect(res).toEqual({ ok: true, data: { match: "partial" } });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://unmumble.online/api/phrases/lookup",
+      expect.objectContaining({
+        body: JSON.stringify({ text: "run", translation: "управлять, заведовать" }),
+      }),
+    );
+  });
+
   it("requires Unmumble sign-in before translating even if a custom DeepL key is saved", async () => {
     const storage = new InMemoryStorage();
     await storage.setDeepLKey("my-free-key:fx");
@@ -218,6 +266,23 @@ describe("routeExtensionMessage", () => {
 
     expect(res).toEqual({ ok: true, data: { translation: "выручка" } });
     expect(deeplFetch).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes an invalid DeepL key from an expired Unmumble login", async () => {
+    const storage = new InMemoryStorage();
+    await storage.setDeepLKey("bad-key:fx");
+    const res = await routeExtensionMessage(
+      { type: "TRANSLATE_TEXT", text: "run", context: "I run every day." },
+      {
+        storage,
+        deepl: new DeepLClient(async () => jsonResponse({}, 403)),
+        unmumble: new UnmumbleClient(async () =>
+          jsonResponse({ user: { id: "u1", email: "u@example.com" } }),
+        ),
+        openLoginTab: vi.fn(),
+      },
+    );
+    expect(res).toEqual({ ok: false, error: expect.objectContaining({ code: "not_configured" }) });
   });
 
   it("uses custom DeepL key override via DeepLClient when signed in and a custom key is set", async () => {

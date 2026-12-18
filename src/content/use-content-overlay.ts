@@ -28,7 +28,7 @@ import { parseSubtitleFile } from "../domain/subtitles/vtt-parser";
 import { LruTranslationCache } from "../domain/translation/cache";
 import { buildTranslationCacheKey } from "../domain/translation/deepl-routing";
 import type { VocabularySearchMatch } from "../ports/vocabulary-provider";
-import type { ExtensionErrorPayload, ExtensionResponse } from "../shared/messages";
+import type { ExtensionErrorPayload } from "../shared/messages";
 import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
 import {
   requestOpenUnmumbleLogin,
@@ -64,10 +64,16 @@ export interface ActiveLookupState {
   readonly lineTranslationStatus: "idle" | "loading" | "ready" | "error";
   readonly lineTranslation: string;
   readonly lineTranslationError: string | null;
-  readonly unmumbleStatus: "checking" | "signed_out" | "ready" | "saving" | "saved" | "error";
-  readonly existingMatch: VocabularySearchMatch | null;
+  readonly unmumbleStatus: "checking" | "signed_out" | "ready" | "partial" | "saving" | "saved" | "error";
   readonly unmumbleError: string | null;
 }
+
+interface CheckedTranslation {
+  readonly translation: string;
+  readonly match: VocabularySearchMatch;
+}
+
+type PendingCheck = Promise<CheckedTranslation | null>;
 
 const PLAYER_CONTROL_SELECTOR =
   'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menuitem"], .plyr__controls, .vjs-control-bar, .ytp-chrome-bottom, .ytp-chrome-top, .ytp-popup';
@@ -128,10 +134,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   const cacheRef = useRef(new LruTranslationCache(200));
   const lookupSeqRef = useRef(0);
-  const inFlightTranslationRef = useRef<{
-    readonly seq: number;
-    readonly promise: Promise<ExtensionResponse<{ readonly translation: string }>>;
-  } | null>(null);
+  const checkRef = useRef<PendingCheck | null>(null);
   const didAutoPauseRef = useRef(false);
   const dragAnchorRef = useRef<number | null>(null);
   const dragFocusRef = useRef<number | null>(null);
@@ -161,16 +164,37 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     preferences.enabled &&
     !isAnyHostDisabled(preferences.disabledHosts, frameHosts);
 
+  const clearSelection = useCallback(() => {
+    lookupSeqRef.current += 1;
+    checkRef.current = null;
+    setLookup(null);
+    dragAnchorRef.current = null;
+    dragFocusRef.current = null;
+    lastClickedTokenRef.current = null;
+    setDragAnchorId(null);
+    setDragFocusId(null);
+  }, []);
+
   // Load initial preferences, verify mandatory Unmumble sign-in, and react to updates
   useEffect(() => {
     let active = true;
     const doc = video.ownerDocument;
     const win = doc.defaultView ?? window;
 
+    let accountId: string | null = null;
+    let authRequest = 0;
     const refreshAuthStatus = async () => {
+      const request = ++authRequest;
       const res = await requestUnmumbleStatus();
-      if (!active) return;
-      setIsSignedIn(Boolean(res.ok && res.data.user));
+      if (!active || request !== authRequest) return;
+      const nextId = res.ok ? res.data.user?.id ?? null : null;
+      if (nextId !== accountId) {
+        clearSelection();
+        cacheRef.current.clear();
+        didAutoPauseRef.current = false;
+        accountId = nextId;
+      }
+      setIsSignedIn(Boolean(nextId));
     };
 
     void (async () => {
@@ -192,7 +216,12 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       if (areaName !== "local") return;
       const prefChange = changes[STORAGE_KEYS.PREFERENCES];
       if (prefChange) {
-        setPreferences(parsePreferences(prefChange.newValue));
+        const next = parsePreferences(prefChange.newValue);
+        if (!next.enabled || isAnyHostDisabled(next.disabledHosts, frameHosts)) {
+          clearSelection();
+          didAutoPauseRef.current = false;
+        }
+        setPreferences(next);
       }
       if (changes[STORAGE_KEYS.DEEPL_API_KEY]) {
         cacheRef.current.clear();
@@ -210,11 +239,12 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     win.addEventListener("focus", handleVisibilityOrFocus);
     return () => {
       active = false;
+      checkRef.current = null;
       chrome.storage.onChanged.removeListener(handleStorageChange);
       doc.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       win.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [video.ownerDocument]);
+  }, [video.ownerDocument, clearSelection, frameHosts]);
 
   // Subscribe to live cues & toggle native ::cue suppression cleanly.
   // While a phrase-navigation seek is settling, ignore transient null cues so the
@@ -262,61 +292,85 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     }
   }, [video]);
 
-  const runLookupRequests = useCallback(
-    async (term: string, translationContext: string, seq: number) => {
-      const targetLang = preferencesRef.current.targetLanguage;
-      const cacheKey = buildTranslationCacheKey(term, translationContext, targetLang);
-      const cached = cacheRef.current.get(cacheKey);
+  // Each selection or edit owns one check. A fast Save awaits that same check,
+  // including the contextual translation, instead of racing it with a write.
+  const startCheck = useCallback(
+    (term: string, context: string, draft?: string): PendingCheck => {
+      const check = async (): PendingCheck => {
+        let translation = draft?.trim();
+        if (!translation) {
+          const key = buildTranslationCacheKey(term, context, preferencesRef.current.targetLanguage);
+          translation = cacheRef.current.get(key);
+          if (!translation) {
+            const result = await requestTranslation(term, context);
+            if (checkRef.current !== request) return null;
 
-      const translationPromise = cached
-        ? Promise.resolve({ ok: true as const, data: { translation: cached } })
-        : requestTranslation(term, translationContext);
+            if (!result.ok || !result.data.translation.trim()) {
+              const error: ExtensionErrorPayload = result.ok
+                ? { code: "upstream", message: "Translation returned empty text." }
+                : result.error;
+              setLookup((current) => current && ({
+                ...current,
+                translationStatus: "error",
+                translationError: error,
+                unmumbleStatus: error.code === "unauthorized" ? "signed_out" : "error",
+              }));
+              return null;
+            }
 
-      inFlightTranslationRef.current = { seq, promise: translationPromise };
+            translation = result.data.translation.trim();
+            cacheRef.current.set(key, translation);
+          }
 
-      const unmumblePromise = requestUnmumbleLookup(term);
+          const suggested = translation;
+          setLookup((current) => current && ({
+            ...current,
+            translationStatus: "ready",
+            translation: suggested,
+            translationError: null,
+          }));
+        }
 
-      const [translationRes, unmumbleRes] = await Promise.all([
-        translationPromise,
-        unmumblePromise,
-      ]);
+        const result = await requestUnmumbleLookup(term, translation);
+        if (checkRef.current !== request) return null;
+        if (!result.ok) {
+          setLookup((current) => current && ({
+            ...current,
+            unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "error",
+            unmumbleError: result.error.message,
+          }));
+          return null;
+        }
 
-      if (inFlightTranslationRef.current?.seq === seq) {
-        inFlightTranslationRef.current = null;
-      }
-
-      if (lookupSeqRef.current !== seq) return;
-
-      if (translationRes.ok) {
-        cacheRef.current.set(cacheKey, translationRes.data.translation);
-      }
-
-      setLookup((current) => {
-        if (!current) return null;
-
-        const nextTranslation = translationRes.ok
-          ? translationRes.data.translation
-          : unmumbleRes.ok && unmumbleRes.data.match?.translation
-            ? unmumbleRes.data.match.translation
-            : "";
-
-        return {
+        const { match } = result.data;
+        setLookup((current) => current && ({
           ...current,
-          translationStatus: translationRes.ok ? "ready" : "error",
-          translation: nextTranslation,
-          translationError: translationRes.ok ? null : translationRes.error,
-          unmumbleStatus: !unmumbleRes.ok
-            ? "error"
-            : unmumbleRes.data.signedIn
-              ? "ready"
-              : "signed_out",
-          existingMatch: unmumbleRes.ok ? unmumbleRes.data.match : null,
-          unmumbleError: unmumbleRes.ok ? null : unmumbleRes.error.message,
-        };
-      });
+          unmumbleStatus: match === "none"
+            ? current.unmumbleStatus === "saving" ? "saving" : "ready"
+            : match,
+          unmumbleError: null,
+        }));
+        return { translation, match };
+      };
+
+      const request = check();
+      checkRef.current = request;
+      return request;
     },
     [],
   );
+
+  // Only edits wait for a typing pause. An explicit Save starts the check now.
+  const term = lookup?.term;
+  const draft = lookup?.translation;
+  const translationContext = lookup?.translationContext;
+  useEffect(() => {
+    if (!isActiveOnSite || !term || !draft?.trim() || translationContext === undefined || checkRef.current) return;
+    const timeout = window.setTimeout(() => {
+      if (!checkRef.current) startCheck(term, translationContext, draft);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [isActiveOnSite, term, draft, translationContext, startCheck]);
 
   const commitSelection = useCallback(
     (startId: number, endId: number, anchor: SelectionAnchor) => {
@@ -326,8 +380,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
       pauseForLookupIfNeeded();
 
-      const seq = lookupSeqRef.current + 1;
-      lookupSeqRef.current = seq;
+      lookupSeqRef.current += 1;
       const currentLiveCue = liveCueRef.current;
       const surroundingContext =
         currentLiveCue?.surroundingContext || cue.contextSentence;
@@ -357,25 +410,18 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         lineTranslation: "",
         lineTranslationError: null,
         unmumbleStatus: "checking",
-        existingMatch: null,
         unmumbleError: null,
       });
 
-      void runLookupRequests(term, translationContext, seq);
+      startCheck(term, translationContext);
     },
-    [cue, pauseForLookupIfNeeded, runLookupRequests],
+    [cue, pauseForLookupIfNeeded, startCheck],
   );
 
   const dismissLookup = useCallback(
     (options?: { readonly resumePlayback?: boolean }): boolean => {
       if (!lookup) return false;
-      lookupSeqRef.current += 1;
-      inFlightTranslationRef.current = null;
-      setLookup(null);
-      dragAnchorRef.current = null;
-      dragFocusRef.current = null;
-      setDragAnchorId(null);
-      setDragFocusId(null);
+      clearSelection();
 
       if (didAutoPauseRef.current) {
         didAutoPauseRef.current = false;
@@ -385,20 +431,20 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       }
       return true;
     },
-    [lookup, video],
+    [clearSelection, lookup, video],
   );
 
   const retryTranslation = useCallback(() => {
-    if (!lookup) return;
-    const seq = lookupSeqRef.current + 1;
-    lookupSeqRef.current = seq;
-    setLookup((current) =>
-      current
-        ? { ...current, translationStatus: "loading", translationError: null }
-        : null,
-    );
-    void runLookupRequests(lookup.term, lookup.translationContext, seq);
-  }, [lookup, runLookupRequests]);
+    if (!lookup || lookup.unmumbleStatus === "saving") return;
+    setLookup((current) => current && ({
+      ...current,
+      translationStatus: "loading",
+      translationError: null,
+      unmumbleStatus: "checking",
+      unmumbleError: null,
+    }));
+    startCheck(lookup.term, lookup.translationContext);
+  }, [lookup, startCheck]);
 
   const translateFullLine = useCallback(async () => {
     if (!lookup || lookup.lineTranslationStatus === "loading") return;
@@ -468,121 +514,49 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   }, [lookup]);
 
   const updateTranslationDraft = useCallback((nextValue: string) => {
-    setLookup((current) =>
-      current
-        ? {
-            ...current,
-            translation: nextValue,
-            unmumbleStatus:
-              current.unmumbleStatus === "saved" ? "ready" : current.unmumbleStatus,
-          }
-        : null,
-    );
+    checkRef.current = null;
+    setLookup((current) => current && ({
+      ...current,
+      translation: nextValue,
+      unmumbleStatus: "checking",
+      unmumbleError: null,
+    }));
   }, []);
 
   const saveToUnmumble = useCallback(async () => {
-    if (!lookup) return;
-    const activeSeq = lookupSeqRef.current;
-    const currentLookup = lookup;
+    if (
+      !lookup ||
+      lookup.unmumbleStatus === "saving" ||
+      lookup.unmumbleStatus === "saved" ||
+      lookup.unmumbleStatus === "signed_out" ||
+      (lookup.translationStatus === "ready" && !lookup.translation.trim())
+    ) return;
 
-    setLookup((current) =>
-      current ? { ...current, unmumbleStatus: "saving", unmumbleError: null } : null,
-    );
+    setLookup((current) => current && ({
+      ...current,
+      unmumbleStatus: "saving",
+      unmumbleError: null,
+    }));
 
-    let resolvedTranslation = currentLookup.translation.trim();
-    if (!resolvedTranslation) {
-      const targetLang = preferencesRef.current.targetLanguage;
-      const cacheKey = buildTranslationCacheKey(
-        currentLookup.term,
-        currentLookup.translationContext,
-        targetLang,
-      );
-      const cached = cacheRef.current.get(cacheKey);
-      if (cached) {
-        resolvedTranslation = cached;
-      } else {
-        const pendingPromise =
-          inFlightTranslationRef.current?.seq === activeSeq
-            ? inFlightTranslationRef.current.promise
-            : requestTranslation(currentLookup.term, currentLookup.translationContext);
+    const request = lookup.unmumbleStatus === "error" || !checkRef.current
+      ? startCheck(lookup.term, lookup.translationContext, lookup.translation)
+      : checkRef.current;
+    const checked = await request;
+    if (!checked || checkRef.current !== request || checked.match === "saved") return;
+    // Show partial matches first so a second card is always an explicit choice.
+    if (checked.match === "partial" && lookup.unmumbleStatus !== "partial") return;
 
-        const translationRes = await pendingPromise;
-        if (lookupSeqRef.current !== activeSeq) return;
+    const res = await requestUnmumbleSave(lookup.term, checked.translation, lookup.contextSentence);
+    if (checkRef.current !== request) return;
 
-        if (!translationRes.ok || !translationRes.data.translation.trim()) {
-          const errorPayload: ExtensionErrorPayload = translationRes.ok
-            ? { code: "upstream", message: "Translation returned empty text." }
-            : translationRes.error;
-          setLookup((current) =>
-            current
-              ? {
-                  ...current,
-                  translationStatus: "error",
-                  translationError: errorPayload,
-                  unmumbleStatus:
-                    errorPayload.code === "unauthorized" ? "signed_out" : "error",
-                  unmumbleError: errorPayload.message,
-                }
-              : null,
-          );
-          return;
-        }
-
-        resolvedTranslation = translationRes.data.translation.trim();
-        cacheRef.current.set(cacheKey, resolvedTranslation);
-      }
-
-      if (lookupSeqRef.current !== activeSeq) return;
-      setLookup((current) =>
-        current
-          ? {
-              ...current,
-              translationStatus: "ready",
-              translation: resolvedTranslation,
-              translationError: null,
-            }
-          : null,
-      );
-    }
-
-    const res = await requestUnmumbleSave(
-      currentLookup.term,
-      resolvedTranslation,
-      currentLookup.contextSentence,
-    );
-
-    if (lookupSeqRef.current !== activeSeq) return;
-
-    if (!res.ok) {
-      setLookup((current) =>
-        current
-          ? {
-              ...current,
-              unmumbleStatus:
-                res.error.code === "unauthorized" ? "signed_out" : "error",
-              unmumbleError: res.error.message,
-            }
-          : null,
-      );
-      return;
-    }
-
-    setLookup((current) =>
-      current
-        ? {
-            ...current,
-            unmumbleStatus: "saved",
-            unmumbleError: null,
-            existingMatch: {
-              phraseId: res.data.phraseId,
-              text: current.term,
-              translation: res.data.translation || resolvedTranslation,
-              category: "to_learn",
-            },
-          }
-        : null,
-    );
-  }, [lookup]);
+    setLookup((current) => current && ({
+      ...current,
+      unmumbleStatus: res.ok
+        ? "saved"
+        : res.error.code === "unauthorized" ? "signed_out" : "error",
+      unmumbleError: res.ok ? null : res.error.message,
+    }));
+  }, [lookup, startCheck]);
 
   const openUnmumbleLogin = useCallback(async () => {
     await requestOpenUnmumbleLogin();
@@ -703,9 +677,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       targetSeconds: number,
       navTarget?: { readonly cues: readonly ContextCueItem[]; readonly target: CueNavigationTarget },
     ) => {
-      lookupSeqRef.current += 1;
-      inFlightTranslationRef.current = null;
-      setLookup(null);
+      clearSelection();
       didAutoPauseRef.current = false;
 
       if (navTarget) {
@@ -731,7 +703,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         void video.play().catch(() => {});
       }
     },
-    [video],
+    [clearSelection, video],
   );
 
   const getActiveNavIndex = useCallback((): number | null => {
@@ -793,7 +765,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         dismissLookup();
         return;
       }
-      if (isEditableTarget(event.target)) return;
+      if (isEditableTarget(event.composedPath()[0] ?? event.target)) return;
 
       if (event.code === "ArrowLeft") {
         if (goToPreviousCue()) {
