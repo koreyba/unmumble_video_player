@@ -86,7 +86,7 @@ The [Privacy form](https://chrome.google.com/webstore/devconsole/f53f43c5-5838-4
 |---|---|---|
 | Personally identifiable information | Yes | Unmumble returns the signed-in user's account ID, name and email during automatic session checks. The popup displays the email. These account fields are not sent to DeepL. |
 | Authentication information | Yes | Chrome sends the existing Unmumble session cookie with authenticated requests to Unmumble. The optional personal API key is stored locally and sent only to DeepL in the authorization header. |
-| Website content | Yes | Selected subtitle text, nearby lines and the target language go to Unmumble for translation through DeepL, or directly to DeepL with a personal key. The extension retrieves the user's vocabulary to check for a match locally. Save or Update sends the term, translation and subtitle sentence to Unmumble. A local SRT or VTT file is parsed on the device. |
+| Website content | Yes | Selected subtitle text, nearby lines and the target language go to Unmumble for translation through DeepL, or directly to DeepL with a personal key. The extension sends the selected term and the suggested or edited translation to Unmumble for a vocabulary check, including when you use a personal DeepL key. Clicking Save sends the term, translation and subtitle sentence to Unmumble. A local SRT or VTT file is parsed on the device. |
 | Health information | No | |
 | Financial and payment information | No | |
 | Personal communications | No | |
@@ -130,7 +130,7 @@ The Extension complies with the Chrome Web Store User Data Policy, including its
 2. **Extension Preferences (Stored Locally):** Subtitle appearance settings (font size, backdrop opacity, text color, width, position, freeze lock, auto-pause preference, and target translation language) and the list of sites where you disable the Extension are stored locally in your browser using Chrome local storage.
 3. **DeepL API Key (Stored Locally):** If you enter your own DeepL API key in the Extension, it is stored locally in your browser (`chrome.storage.local`) and is sent only in the authorization header of translation requests to DeepL's official API (`api-free.deepl.com` or `api.deepl.com`). It is never sent to Unmumble or any other server.
 4. **Selected Subtitle Text (User-Initiated Only):** When you select a word or phrase or request a full-line translation, the Extension sends the selected text, nearby subtitle lines for context, and your target language for translation. By default, it sends this information to Unmumble (`POST /api/translate`), which forwards it to DeepL. If you enter your own DeepL API key in the Extension, it sends the translation request directly to DeepL instead.
-5. **Saved Vocabulary (User-Initiated Only):** When you look up a word or phrase, the Extension retrieves your phrase list (`GET /api/phrases`) and checks for a match locally. Only when you click Save or Update does it send the selected term, your translation, and the subtitle sentence to your Unmumble account (`POST /api/phrases`).
+5. **Vocabulary checks and saves.** When you select a word or phrase, the Extension automatically sends that term and the suggested translation to Unmumble to check for a match (`POST /api/phrases/lookup`). If you edit the translation, it checks again after a brief pause or when you click Save. This also applies when you use a personal DeepL key. The check returns only the match status. Clicking Save sends the term, translation, and subtitle sentence to your Unmumble account (`POST /api/phrases`).
 
 ## What Data Is NOT Collected
 
@@ -139,12 +139,12 @@ The Extension does not collect browsing history, analytics, telemetry, or advert
 ## Third-Party Services
 
 - **[DeepL SE](https://www.deepl.com/en/privacy)** receives the text you select for translation, subtitle context, and target language through Unmumble or directly from the Extension when you use your own DeepL API key.
-- **[Unmumble](https://unmumble.online/)** verifies your account, provides the default translation service through DeepL, and stores vocabulary you choose to save.
+- **[Unmumble](https://unmumble.online/)** verifies your account, provides the default translation service through DeepL, checks translations against your vocabulary, and stores entries you choose to save.
 
 ## Data Retention and Deletion
 
 - Local preferences and your DeepL API key remain in your browser until you uninstall the Extension. You can also remove the key at any time in the Extension popup.
-- Saved phrases in your Unmumble account can be viewed or deleted anytime at https://unmumble.online/library.
+- Saved phrases in your Unmumble account can be viewed or deleted anytime at https://unmumble.online/practice.
 - You can disable the Extension on a website from the popup or revoke website permissions at `chrome://extensions`.
 
 ## Changes to This Policy
@@ -173,6 +173,7 @@ The draft uses the default settings of free of charge, public visibility and all
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.1.3 | 2026-12-18 | Check each translation separately, including edits and comma-separated alternatives. | Local package |
 | 0.1.2 | 2026-12-18 | Simplified the short and detailed store descriptions. |
 | 0.1.1 | 2026-12-18 | Updated the store title, compact name and toolbar tooltip. |
 | 0.1.0 | 2026-12-17 | Initial Chrome Web Store release: per-site controls, interactive HTML5 video subtitles, contextual DeepL translation, Unmumble vocabulary sync, phrase navigation, and local .srt/.vtt upload. | Draft |
@@ -184,7 +185,8 @@ The draft uses the default settings of free of charge, public visibility and all
 1. Sign in with Google at https://unmumble.online in the same Chrome profile. No separate password or DeepL key is needed.
 2. In the extension popup, choose a target language. Play a YouTube video with English captions and turn on CC, or load a local SRT/VTT file.
 3. Click a subtitle word or drag across a phrase to see the translation. Press R to replay a line.
-4. Click “Save to Unmumble” and check the phrase in https://unmumble.online/library.
+4. Click “Save to Unmumble” and check the phrase in https://unmumble.online/practice.
+5. Reopen the word to see the saved checkmark. Edit the translation to a different meaning and save a separate card.
 
 ### Submission status
 

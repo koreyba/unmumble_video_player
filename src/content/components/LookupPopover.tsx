@@ -30,6 +30,9 @@ export function LookupPopover({
   const clampedX = clampNumber(centerX, 180, Math.max(180, viewportWidth - 180));
   const clampedY = Math.max(190, lookup.anchor.top);
 
+  const saveLabel = lookup.unmumbleStatus === "partial"
+    ? "Save separately in Unmumble"
+    : "Save to Unmumble";
   const isWholeLineSelected =
     lookup.term.trim().toLowerCase() === lookup.contextSentence.trim().toLowerCase();
 
@@ -43,8 +46,8 @@ export function LookupPopover({
       <div className="um-popover-head">
         <div className="um-term-wrap">
           <h2 className="um-term">{lookup.term}</h2>
-          {lookup.existingMatch && lookup.unmumbleStatus !== "saved" ? (
-            <span className="um-existing-label">Already in Unmumble</span>
+          {lookup.unmumbleStatus === "partial" ? (
+            <span className="um-existing-label">Partial match</span>
           ) : null}
         </div>
         <button
@@ -83,6 +86,7 @@ export function LookupPopover({
           type="text"
           className="um-translation-input"
           aria-label="Editable translation"
+          readOnly={lookup.unmumbleStatus === "saving"}
           value={lookup.translation}
           onChange={(event) => onChangeTranslation(event.target.value)}
           placeholder="Translation"
@@ -102,9 +106,7 @@ export function LookupPopover({
       ) : null}
 
       <div className="um-actions">
-        {lookup.unmumbleStatus === "checking" ? (
-          <span className="um-status-text">Checking…</span>
-        ) : lookup.unmumbleStatus === "signed_out" ? (
+        {lookup.unmumbleStatus === "signed_out" ? (
           <button
             type="button"
             className="um-btn-primary"
@@ -127,11 +129,10 @@ export function LookupPopover({
           <button
             type="button"
             className={`um-icon-save${lookup.unmumbleStatus === "saving" ? " um-icon-save--saving" : ""}`}
-            disabled={lookup.unmumbleStatus === "saving"}
-            aria-label={
-              lookup.existingMatch ? "Update in Unmumble" : "Save to Unmumble"
-            }
-            title={lookup.existingMatch ? "Update in Unmumble" : "Save to Unmumble"}
+            disabled={lookup.unmumbleStatus === "saving" ||
+              (lookup.translationStatus === "ready" && !lookup.translation.trim())}
+            aria-label={saveLabel}
+            title={saveLabel}
             onClick={onSaveToUnmumble}
           >
             <BookPlusSaveIcon size={18} />

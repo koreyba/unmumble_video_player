@@ -16,6 +16,9 @@ export interface MessageRouterDeps {
 }
 
 function toErrorPayload(error: unknown): ExtensionErrorPayload {
+  if (error instanceof DeepLClientError && error.code === "unauthorized") {
+    return { code: "not_configured", message: error.message };
+  }
   if (error instanceof DeepLClientError || error instanceof UnmumbleClientError) {
     return { code: error.code, message: error.message };
   }
@@ -70,15 +73,8 @@ export async function routeExtensionMessage(
       }
 
       case "UNMUMBLE_LOOKUP_PHRASE": {
-        try {
-          const match = await deps.unmumble.findSavedPhrase(request.term);
-          return { ok: true, data: { signedIn: true, match } };
-        } catch (error) {
-          if (error instanceof UnmumbleClientError && error.code === "unauthorized") {
-            return { ok: true, data: { signedIn: false, match: null } };
-          }
-          throw error;
-        }
+        const match = await deps.unmumble.findSavedPhrase(request.term, request.translation);
+        return { ok: true, data: { match } };
       }
 
       case "UNMUMBLE_SAVE_PHRASE": {

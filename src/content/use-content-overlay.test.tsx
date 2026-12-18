@@ -1,6 +1,8 @@
 import { act, fireEvent, render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STORAGE_KEYS } from "../background/storage";
 import type { ContextCueItem } from "../domain/subtitles/context-window";
+import type { ExtensionRequest } from "../shared/messages";
 import { ContentApp } from "./components/ContentApp";
 import type { CueListener, LiveSubtitleCue, VideoSubtitleBridge } from "./video-subtitle-bridge";
 
@@ -29,6 +31,8 @@ function installChromeMock(signedIn = true) {
             },
           };
         }
+        if (msg.type === "TRANSLATE_TEXT") return { ok: true, data: { translation: "фотон" } };
+        if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") return { ok: true, data: { match: "none" } };
         return { ok: true, data: {} };
       }),
     },
@@ -233,152 +237,282 @@ describe("ContentApp phrase navigation stability", () => {
 
     expect(container.querySelector(".um-sub-box")).toBeNull();
   });
+});
 
-  it("saves the full stitched sentence context and awaits in-flight contextual word translation", async () => {
-    const deferred: { resolve?: (value: unknown) => void } = {};
-    const sentMessages: Array<Record<string, unknown>> = [];
+function pendingReply() {
+  let resolve!: (value: unknown) => void;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
-    const chromeMock = {
-      storage: {
-        local: {
-          get: vi.fn(async () => ({})),
-          set: vi.fn(async () => undefined),
-        },
-        onChanged: {
-          addListener: vi.fn(),
-          removeListener: vi.fn(),
-        },
-      },
-      runtime: {
-        sendMessage: vi.fn((msg: Record<string, unknown>) => {
-          sentMessages.push(msg);
-          if (msg.type === "UNMUMBLE_STATUS") {
-            return Promise.resolve({
-              ok: true,
-              data: { user: { id: "u1", email: "user@gmail.com", name: "Denys" } },
-            });
-          }
-          if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
-            return Promise.resolve({
-              ok: true,
-              data: { signedIn: true, match: null },
-            });
-          }
-          if (msg.type === "TRANSLATE_TEXT") {
-            return new Promise((resolve) => {
-              deferred.resolve = resolve;
-            });
-          }
-          if (msg.type === "UNMUMBLE_SAVE_PHRASE") {
-            return Promise.resolve({
-              ok: true,
-              data: {
-                status: "added",
-                phraseId: "p-1",
-                translation: msg.translation,
-              },
-            });
-          }
-          return Promise.resolve({ ok: true, data: {} });
-        }),
-      },
-    };
-    Object.defineProperty(globalThis, "chrome", {
-      configurable: true,
-      value: chromeMock,
-    });
+const save = "Save to Unmumble";
+const saved = "Saved to Unmumble";
+const input = "Editable translation";
+const savedReply = { ok: true, data: { match: "saved" } };
+const noneReply = { ok: true, data: { match: "none" } };
+const errorReply = { ok: false, error: { code: "network", message: "Temporary glitch" } };
+const translated = { ok: true, data: { translation: "свалить" } };
+const signedOut = { ok: false, error: { code: "unauthorized", message: "Session expired" } };
 
-    const video = document.createElement("video");
-    Object.defineProperty(video, "paused", { configurable: true, value: false });
-    video.pause = vi.fn();
-    video.play = vi.fn(async () => undefined);
+async function renderLookup(overrides: {
+  translate?: () => unknown;
+  check?: () => unknown;
+  save?: () => unknown;
+} = {}) {
+  installChromeMock();
+  const translate = vi.fn(overrides.translate ?? (() => translated));
+  const check = vi.fn(overrides.check ?? (() => noneReply));
+  const write = vi.fn(overrides.save ?? (() => ({ ok: true, data: { status: "added" } })));
+  const account = { id: "u1" };
+  const send = vi.fn(async (msg: ExtensionRequest) => {
+    switch (msg.type) {
+      case "UNMUMBLE_STATUS": return { ok: true, data: { user: account.id ? { ...account } : null } };
+      case "TRANSLATE_TEXT": return translate();
+      case "UNMUMBLE_LOOKUP_PHRASE": return check();
+      case "UNMUMBLE_SAVE_PHRASE": return write();
+      default: return { ok: true, data: {} };
+    }
+  });
+  chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
 
-    const cues: ContextCueItem[] = [
-      { startTime: 10, endTime: 12, text: "I told him we should" },
-      { startTime: 12.2, endTime: 14.5, text: "bail right now." },
-      { startTime: 15.0, endTime: 17.5, text: "He didn't listen." },
-    ];
+  const video = document.createElement("video");
+  const cues: ContextCueItem[] = [
+    { startTime: 10, endTime: 12, text: "I told him we should" },
+    { startTime: 12.2, endTime: 14.5, text: "bail right now." },
+    { startTime: 15.0, endTime: 17.5, text: "He didn't listen." },
+  ];
+  const bridge = {
+    getVideo: () => video,
+    getOrderedCues: () => cues,
+    subscribe: (listener: CueListener) => {
+      listener({
+        text: "bail right now.",
+        surroundingContext: "I told him we should bail right now. He didn't listen.",
+        startTime: 12.2,
+        contextWindow: { cues, activeStartIndex: 1, activeEndIndex: 1 },
+      });
+      return () => undefined;
+    },
+  } as unknown as VideoSubtitleBridge;
 
-    const fakeBridge = {
-      getVideo: () => video,
-      getOrderedCues: () => cues,
-      setLocalCues: vi.fn(),
-      hasLocalCues: () => false,
-      syncPlayerContainer: vi.fn(),
-      destroy: vi.fn(),
-      subscribe: (listener: CueListener) => {
-        listener({
-          text: "bail right now.",
-          surroundingContext: "I told him we should bail right now. He didn't listen.",
-          startTime: 12.2,
-          contextWindow: { cues, activeStartIndex: 1, activeEndIndex: 1 },
-        });
-        return () => undefined;
-      },
-    } as unknown as VideoSubtitleBridge;
-
-    const { container, getByLabelText } = render(<ContentApp bridge={fakeBridge} />);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    // Click "bail" — lookup starts, translation is still pending
-    const word = container.querySelector<HTMLElement>("[data-token-id='0']");
-    if (!word) throw new Error("Expected first word token");
+  const view = render(<ContentApp bridge={bridge} />);
+  await act(async () => {});
+  const select = async (index: number) => {
+    const word = view.container.querySelectorAll<HTMLElement>("[data-token-id]")[index];
+    if (!word) throw new Error("Expected subtitle word token");
     fireEvent.pointerDown(word, { button: 0, pointerId: 1 });
     fireEvent.pointerUp(word, { button: 0, pointerId: 1 });
+    await act(async () => {});
+  };
+  await select(0);
+  const edit = (value: string) => fireEvent.change(view.getByLabelText(input), { target: { value } });
+  const click = async (name: string) => {
+    await act(async () => { fireEvent.click(view.getByLabelText(name)); });
+  };
+  return { ...view, send, translate, check, write, select, click, edit, account };
+}
 
-    // Let UNMUMBLE_LOOKUP_PHRASE settle while TRANSLATE_TEXT is still pending
-    await act(async () => {
-      await Promise.resolve();
-    });
+describe("translation-aware saves", () => {
+  afterEach(() => vi.useRealTimers());
 
-    // Wait for Save button to appear? While lookup is checking, button isn't rendered yet until Promise.all finishes,
-    // so simulate clicking Save when translation failed initially -> triggers fresh contextual translation on Save.
-    deferred.resolve?.({
-      ok: false,
-      error: { code: "network", message: "Temporary glitch" },
-    });
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+  it("uses the contextual translation for lookup and the entire stitched sentence for saving", async () => {
+    const translation = pendingReply();
+    const ui = await renderLookup({ translate: () => translation.promise });
+    expect(ui.check).not.toHaveBeenCalled();
+    await ui.click(save);
+    expect(ui.write).not.toHaveBeenCalled();
+    await act(async () => translation.resolve(translated));
+    expect(ui.send.mock.calls.map(([message]) => message)).toEqual([
+      { type: "UNMUMBLE_STATUS" },
+      { type: "TRANSLATE_TEXT", text: "bail", context: "I told him we should bail right now." },
+      { type: "UNMUMBLE_LOOKUP_PHRASE", term: "bail", translation: "свалить" },
+      {
+        type: "UNMUMBLE_SAVE_PHRASE", text: "bail", translation: "свалить",
+        context: "I told him we should bail right now.",
+      },
+    ]);
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+  });
 
-    // Switch next TRANSLATE_TEXT to succeed when Save triggers contextual translation on demand
-    chromeMock.runtime.sendMessage.mockImplementation((msg: Record<string, unknown>) => {
-      sentMessages.push(msg);
-      if (msg.type === "TRANSLATE_TEXT") {
-        return Promise.resolve({ ok: true, data: { translation: "свалить" } });
-      }
-      if (msg.type === "UNMUMBLE_SAVE_PHRASE") {
-        return Promise.resolve({
-          ok: true,
-          data: { status: "added", phraseId: "p-1", translation: msg.translation },
-        });
-      }
-      return Promise.resolve({ ok: true, data: {} });
-    });
+  it("reuses a pending check and does not save duplicate translations on a quick click", async () => {
+    const check = pendingReply();
+    const ui = await renderLookup({ check: () => check.promise });
+    await ui.click(save);
+    await ui.click(save);
+    await act(async () => check.resolve(savedReply));
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+    expect(ui.queryByLabelText(save)).toBeNull();
+    expect(ui.check).toHaveBeenCalledTimes(1);
+    expect(ui.write).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(getByLabelText("Save to Unmumble"));
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+  it("rechecks the latest edit after a pause and offers a separate save on partial matches", async () => {
+    vi.useFakeTimers();
+    const ui = await renderLookup({ check: () => savedReply });
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+    ui.check.mockReturnValueOnce({ ok: true, data: { match: "partial" } });
+    ui.edit("свалить, ");
+    expect(ui.queryByLabelText(saved)).toBeNull();
+    ui.edit("свалить, уйти");
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(ui.check).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(ui.check).toHaveBeenCalledTimes(2);
+    expect(ui.send).toHaveBeenLastCalledWith({
+      type: "UNMUMBLE_LOOKUP_PHRASE", term: "bail", translation: "свалить, уйти",
     });
-
-    const translateCalls = sentMessages.filter((m) => m.type === "TRANSLATE_TEXT");
-    expect(translateCalls).toHaveLength(2);
-    expect(translateCalls[1]).toMatchObject({
-      text: "bail",
+    expect(ui.getByText("Partial match")).toBeTruthy();
+    await ui.click("Save separately in Unmumble");
+    expect(ui.send).toHaveBeenLastCalledWith({
+      type: "UNMUMBLE_SAVE_PHRASE", text: "bail", translation: "свалить, уйти",
       context: "I told him we should bail right now.",
     });
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+    expect(ui.queryByText("Partial match")).toBeNull();
+  });
 
-    const saveCalls = sentMessages.filter((m) => m.type === "UNMUMBLE_SAVE_PHRASE");
-    expect(saveCalls).toHaveLength(1);
-    expect(saveCalls[0]).toEqual({
-      type: "UNMUMBLE_SAVE_PHRASE",
-      text: "bail",
-      translation: "свалить",
-      context: "I told him we should bail right now.",
+  it("checks an edited translation immediately on save and ignores the earlier result", async () => {
+    vi.useFakeTimers();
+    const first = pendingReply();
+    const ui = await renderLookup({ check: () => first.promise });
+    ui.check.mockReturnValueOnce(noneReply);
+    ui.edit("  спасовать  ");
+    await ui.click(save);
+    expect(ui.send).toHaveBeenCalledWith({
+      type: "UNMUMBLE_LOOKUP_PHRASE", term: "bail", translation: "спасовать",
     });
+    expect(ui.send).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "UNMUMBLE_SAVE_PHRASE", translation: "спасовать",
+    }));
+    await act(async () => {
+      first.resolve(errorReply);
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+    expect(ui.check).toHaveBeenCalledTimes(2);
+    expect(ui.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("never creates a separate card on a partial match before an explicit choice", async () => {
+    const check = pendingReply();
+    const ui = await renderLookup({ check: () => check.promise });
+    await ui.click(save);
+    await act(async () => check.resolve({ ok: true, data: { match: "partial" } }));
+    expect(ui.write).not.toHaveBeenCalled();
+    await ui.click("Save separately in Unmumble");
+    expect(ui.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks a cached translation again when the word is reopened", async () => {
+    const ui = await renderLookup();
+    ui.check.mockReturnValueOnce(savedReply);
+    await ui.click("Close");
+    await ui.select(0);
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+    expect(ui.translate).toHaveBeenCalledTimes(1);
+    expect(ui.check).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops pending edits when the popover closes", async () => {
+    vi.useFakeTimers();
+    const ui = await renderLookup();
+    ui.edit("передумал");
+    await ui.click("Close");
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(ui.check).toHaveBeenCalledTimes(1);
+    expect(ui.write).not.toHaveBeenCalled();
+  });
+
+  it.each(["u2", ""])("drops drafts when the account changes to '%s'", async (id) => {
+    vi.useFakeTimers();
+    const ui = await renderLookup();
+    ui.edit("private draft");
+    ui.account.id = id;
+    await act(async () => { fireEvent.focus(window); });
+    ui.account.id = "u2";
+    await act(async () => { fireEvent.focus(window); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(ui.queryByLabelText(input)).toBeNull();
+    expect(ui.check).toHaveBeenCalledTimes(1);
+    expect(ui.write).not.toHaveBeenCalled();
+  });
+
+  it("discards a queued save when the extension is turned off", async () => {
+    const first = pendingReply();
+    const ui = await renderLookup({ translate: () => first.promise });
+    await ui.click(save);
+    const listener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0]?.[0];
+    if (!listener) throw new Error("Missing storage listener");
+    for (const enabled of [false, true]) {
+      act(() => listener({ [STORAGE_KEYS.PREFERENCES]: { newValue: { enabled } } }, "local"));
+    }
+    await act(async () => first.resolve(translated));
+    expect(ui.queryByLabelText("Translation and Unmumble vocabulary")).toBeNull();
+    expect(ui.write).not.toHaveBeenCalled();
+  });
+
+  it("does not trigger subtitle shortcuts while typing in a shadow DOM input", async () => {
+    const ui = await renderLookup();
+    const host = document.createElement("div");
+    const editor = document.createElement("input");
+    host.attachShadow({ mode: "open" }).appendChild(editor);
+    ui.container.appendChild(host);
+    expect(fireEvent.keyDown(editor, { code: "KeyR", composed: true })).toBe(true);
+    expect(ui.getByLabelText(input)).toBeTruthy();
+  });
+
+  it("disables saving an empty draft without fetching an unwanted replacement", async () => {
+    vi.useFakeTimers();
+    const ui = await renderLookup();
+    ui.edit("   ");
+    await ui.click(save);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(ui.translate).toHaveBeenCalledTimes(1);
+    expect(ui.check).toHaveBeenCalledTimes(1);
+    expect(ui.write).not.toHaveBeenCalled();
+  });
+
+  it("recovers from translation failure on Save with fresh contextual translation", async () => {
+    const ui = await renderLookup({ translate: () => errorReply });
+    expect(ui.check).not.toHaveBeenCalled();
+    ui.translate.mockReturnValueOnce(translated);
+    await ui.click(save);
+    expect(ui.translate).toHaveBeenCalledTimes(2);
+    expect(ui.check).toHaveBeenCalledTimes(1);
+    expect(ui.write).toHaveBeenCalledTimes(1);
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+  });
+
+  it("does not save after a failed duplicate check and allows retry", async () => {
+    const ui = await renderLookup({ check: () => errorReply });
+    expect(ui.getByText("Temporary glitch")).toBeTruthy();
+    await ui.click(save);
+    expect(ui.write).not.toHaveBeenCalled();
+    ui.check.mockReturnValueOnce(savedReply);
+    await ui.click(save);
+    expect(ui.getByLabelText(saved)).toBeTruthy();
+    expect(ui.write).not.toHaveBeenCalled();
+  });
+
+  it.each(["translate", "check", "save"])("handles session expiry during %s", async (step) => {
+    const ui = await renderLookup({ [step]: () => signedOut });
+    if (step === "save") await ui.click(save);
+    expect(ui.queryByLabelText(saved)).toBeNull();
+    expect(ui.queryByLabelText(save)).toBeNull();
+    fireEvent.click(ui.getByText("Sign in on Unmumble"));
+    expect(ui.send).toHaveBeenLastCalledWith({ type: "UNMUMBLE_OPEN_LOGIN" });
+  });
+
+  it.each(["translate", "check", "save"])("ignores an earlier %s after another selection", async (step) => {
+    const first = pendingReply();
+    const ui = await renderLookup({ [step]: () => first.promise });
+    await ui.click(save);
+    ui.translate.mockReturnValueOnce({ ok: true, data: { translation: "право" } });
+    ui.check.mockReturnValueOnce(noneReply);
+    await ui.select(1);
+    await act(async () => first.resolve(step === "check" ? noneReply : translated));
+    expect(ui.getByDisplayValue("право")).toBeTruthy();
+    expect(ui.queryByLabelText(saved)).toBeNull();
+    expect(ui.write).toHaveBeenCalledTimes(step === "save" ? 1 : 0);
   });
 });

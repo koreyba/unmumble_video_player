@@ -7,9 +7,8 @@ import {
   normalizeTranslationContext,
   resolveDeepLBaseUrl,
 } from "./deepl-routing";
-import { findExactVocabularyMatch } from "../vocabulary/matching";
 
-describe("translation & vocabulary domain", () => {
+describe("translation domain", () => {
   it("routes :fx keys to DeepL Free and others to DeepL Pro", () => {
     expect(resolveDeepLBaseUrl("abc-123:fx")).toBe(DEEPL_FREE_HOST);
     expect(resolveDeepLBaseUrl("abc-123-pro")).toBe(DEEPL_PRO_HOST);
@@ -36,12 +35,5 @@ describe("translation & vocabulary domain", () => {
     expect(cache.get(k1)).toBe("лай");
     expect(cache.get(k2)).toBeUndefined();
     expect(cache.get(k3)).toBe("установить");
-  });
-
-  it("matches existing Unmumble vocabulary case-insensitively", () => {
-    const match = findExactVocabularyMatch("Give   Up", [
-      { phraseId: "p1", text: "give up", translation: "сдаваться", category: "to_learn" },
-    ]);
-    expect(match?.phraseId).toBe("p1");
   });
 });

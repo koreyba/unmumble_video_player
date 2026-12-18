@@ -43,8 +43,9 @@ export async function requestTranslation(
 
 export async function requestUnmumbleLookup(
   term: string,
+  translation: string,
 ): Promise<UnmumbleLookupResponse> {
-  return sendMessage({ type: "UNMUMBLE_LOOKUP_PHRASE", term });
+  return sendMessage({ type: "UNMUMBLE_LOOKUP_PHRASE", term, translation });
 }
 
 export async function requestUnmumbleSave(
