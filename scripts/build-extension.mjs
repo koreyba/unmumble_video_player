@@ -30,9 +30,19 @@ await build({
 });
 
 // Move public assets (manifest.json, icons/) copied into dist/popup -> dist/
+// and sync manifest version from package.json as the single source of truth.
+const pkg = JSON.parse(
+  fs.readFileSync(path.resolve(rootDir, "package.json"), "utf8"),
+);
 const copiedManifest = path.resolve(distDir, "popup/manifest.json");
 if (fs.existsSync(copiedManifest)) {
-  fs.renameSync(copiedManifest, path.resolve(distDir, "manifest.json"));
+  const manifest = JSON.parse(fs.readFileSync(copiedManifest, "utf8"));
+  manifest.version = pkg.version;
+  fs.writeFileSync(
+    path.resolve(distDir, "manifest.json"),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
+  fs.rmSync(copiedManifest);
 }
 const copiedIcons = path.resolve(distDir, "popup/icons");
 if (fs.existsSync(copiedIcons)) {
