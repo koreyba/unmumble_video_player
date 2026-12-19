@@ -1,0 +1,195 @@
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ActiveLookupState } from "../use-content-overlay";
+import { LookupPopover } from "./LookupPopover";
+
+class MockUtterance {
+  text: string;
+  lang = "";
+  rate = 1;
+  voice: SpeechSynthesisVoice | null = null;
+  onstart: (() => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+function makeLookup(overrides: Partial<ActiveLookupState> = {}): ActiveLookupState {
+  return {
+    term: "take for granted",
+    contextSentence: "People often take for granted how fast it works.",
+    surroundingContext: "People often take for granted how fast it works.",
+    translationContext: "People often take for granted how fast it works.",
+    startTokenId: 2,
+    endTokenId: 4,
+    anchor: { left: 300, top: 320, width: 120, height: 28 },
+    translationStatus: "ready",
+    translation: "принимать как должное",
+    translationError: null,
+    lineTranslationStatus: "idle",
+    lineTranslation: "",
+    lineTranslationError: null,
+    unmumbleStatus: "ready",
+    unmumbleError: null,
+    ...overrides,
+  };
+}
+
+function installSpeechMock() {
+  const spoken: MockUtterance[] = [];
+  const cancel = vi.fn();
+  const speak = vi.fn((utterance: MockUtterance) => {
+    spoken.push(utterance);
+  });
+  const getVoices = vi.fn(() => [
+    {
+      name: "Google US English",
+      lang: "en-US",
+      default: false,
+      localService: false,
+      voiceURI: "Google US English",
+    } as SpeechSynthesisVoice,
+  ]);
+
+  Object.defineProperty(window, "speechSynthesis", {
+    configurable: true,
+    value: { speak, cancel, getVoices },
+  });
+  Object.defineProperty(window, "SpeechSynthesisUtterance", {
+    configurable: true,
+    value: MockUtterance,
+  });
+
+  return { spoken, speak, cancel, getVoices };
+}
+
+describe("LookupPopover pronunciation button", () => {
+  const originalSpeechSynthesis = Object.getOwnPropertyDescriptor(
+    window,
+    "speechSynthesis",
+  );
+  const originalUtterance = Object.getOwnPropertyDescriptor(
+    window,
+    "SpeechSynthesisUtterance",
+  );
+
+  afterEach(() => {
+    if (originalSpeechSynthesis) {
+      Object.defineProperty(window, "speechSynthesis", originalSpeechSynthesis);
+    } else {
+      Reflect.deleteProperty(window, "speechSynthesis");
+    }
+
+    if (originalUtterance) {
+      Object.defineProperty(window, "SpeechSynthesisUtterance", originalUtterance);
+    } else {
+      Reflect.deleteProperty(window, "SpeechSynthesisUtterance");
+    }
+  });
+
+  it("pronounces the selected phrase on click, toggles off on second click, and resets on end", () => {
+    const { spoken, speak, cancel } = installSpeechMock();
+
+    const { getByRole } = render(
+      <LookupPopover
+        lookup={makeLookup()}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    const speakBtn = getByRole("button", { name: "Pronounce take for granted" });
+    expect(speakBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // First click starts speaking the selected phrase
+    fireEvent.click(speakBtn);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(spoken[0]?.text).toBe("take for granted");
+    expect(speakBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(speakBtn.classList.contains("um-speak-btn--speaking")).toBe(true);
+
+    // Second click while speaking stops immediately
+    fireEvent.click(speakBtn);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(speakBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Clicking again speaks once more, and natural completion resets the button
+    fireEvent.click(speakBtn);
+    expect(speak).toHaveBeenCalledTimes(2);
+    expect(speakBtn.getAttribute("aria-pressed")).toBe("true");
+
+    act(() => {
+      spoken[1]?.onend?.();
+    });
+    expect(speakBtn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("stops ongoing speech when the selected term changes or popover closes", () => {
+    const { cancel } = installSpeechMock();
+    const onClose = vi.fn();
+
+    const { getByRole, rerender, unmount } = render(
+      <LookupPopover
+        lookup={makeLookup({ term: "photon" })}
+        onClose={onClose}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(getByRole("button", { name: "Pronounce photon" }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    // Selecting a new word stops the previous pronunciation
+    rerender(
+      <LookupPopover
+        lookup={makeLookup({ term: "slit" })}
+        onClose={onClose}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+    expect(cancel).toHaveBeenCalledTimes(2);
+
+    const nextBtn = getByRole("button", { name: "Pronounce slit" });
+    expect(nextBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Start speaking again and unmount -> stops cleanly
+    fireEvent.click(nextBtn);
+    expect(cancel).toHaveBeenCalledTimes(3);
+    unmount();
+    expect(cancel).toHaveBeenCalledTimes(4);
+  });
+
+  it("omits the speaker button when Web Speech API is unavailable", () => {
+    Reflect.deleteProperty(window, "speechSynthesis");
+    Reflect.deleteProperty(window, "SpeechSynthesisUtterance");
+
+    const { queryByRole } = render(
+      <LookupPopover
+        lookup={makeLookup({ term: "photon" })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(queryByRole("button", { name: /Pronounce/i })).toBeNull();
+  });
+});

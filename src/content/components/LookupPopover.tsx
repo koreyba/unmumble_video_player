@@ -1,9 +1,17 @@
+import { useEffect, useRef, useState } from "react";
 import { clampNumber } from "../../domain/media/time-format";
 import {
   BookPlusSaveIcon,
   SavedCheckIcon,
+  SpeakerIcon,
   UnmumbleGirlIcon,
 } from "../../shared/BrandIcons";
+import {
+  isSpeechSupported,
+  speakTerm,
+  warmUpSpeechVoices,
+  type SpeechHandle,
+} from "../speech";
 import type { ActiveLookupState } from "../use-content-overlay";
 
 export interface LookupPopoverProps {
@@ -25,6 +33,59 @@ export function LookupPopover({
   onSaveToUnmumble,
   onOpenUnmumbleLogin,
 }: LookupPopoverProps) {
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const speechHandleRef = useRef<SpeechHandle | null>(null);
+  const canSpeak = isSpeechSupported() && lookup.term.trim().length > 0;
+
+  useEffect(() => {
+    if (canSpeak) {
+      warmUpSpeechVoices();
+    }
+  }, [canSpeak]);
+
+  useEffect(() => {
+    return () => {
+      speechHandleRef.current?.stop();
+      speechHandleRef.current = null;
+      setIsSpeaking(false);
+    };
+  }, [lookup.term]);
+
+  const stopSpeaking = () => {
+    speechHandleRef.current?.stop();
+    speechHandleRef.current = null;
+    setIsSpeaking(false);
+  };
+
+  const handleToggleSpeak = () => {
+    if (isSpeaking) {
+      stopSpeaking();
+      return;
+    }
+
+    setIsSpeaking(true);
+    let settledSynchronously = false;
+    const handle = speakTerm(lookup.term, {
+      onEnd: () => {
+        settledSynchronously = true;
+        if (speechHandleRef.current === handle) {
+          speechHandleRef.current = null;
+        }
+        setIsSpeaking(false);
+      },
+      onError: () => {
+        settledSynchronously = true;
+        if (speechHandleRef.current === handle) {
+          speechHandleRef.current = null;
+        }
+        setIsSpeaking(false);
+      },
+    });
+    if (!settledSynchronously) {
+      speechHandleRef.current = handle;
+    }
+  };
+
   const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
   const centerX = lookup.anchor.left + lookup.anchor.width / 2;
   const clampedX = clampNumber(centerX, 180, Math.max(180, viewportWidth - 180));
@@ -45,7 +106,21 @@ export function LookupPopover({
     >
       <div className="um-popover-head">
         <div className="um-term-wrap">
-          <h2 className="um-term">{lookup.term}</h2>
+          <div className="um-term-row">
+            <h2 className="um-term">{lookup.term}</h2>
+            {canSpeak ? (
+              <button
+                type="button"
+                className={`um-speak-btn${isSpeaking ? " um-speak-btn--speaking" : ""}`}
+                aria-label={isSpeaking ? "Stop pronunciation" : `Pronounce ${lookup.term}`}
+                aria-pressed={isSpeaking}
+                title={isSpeaking ? "Stop pronunciation" : "Pronounce"}
+                onClick={handleToggleSpeak}
+              >
+                <SpeakerIcon size={16} />
+              </button>
+            ) : null}
+          </div>
           {lookup.unmumbleStatus === "partial" ? (
             <span className="um-existing-label">Partial match</span>
           ) : null}
@@ -54,7 +129,10 @@ export function LookupPopover({
           type="button"
           className="um-close-btn"
           aria-label="Close"
-          onClick={onClose}
+          onClick={() => {
+            stopSpeaking();
+            onClose();
+          }}
         >
           ×
         </button>

@@ -402,6 +402,13 @@ export const OVERLAY_CSS = `
   min-width: 0;
 }
 
+.um-term-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
 .um-term {
   margin: 0;
   font-size: 19px;
@@ -410,6 +417,48 @@ export const OVERLAY_CSS = `
   color: var(--um-ink);
   line-height: 1.2;
   word-break: break-word;
+}
+
+.um-speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: -1px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--um-quiet);
+  cursor: pointer;
+  transition:
+    background 140ms var(--um-ease),
+    color 140ms var(--um-ease),
+    transform 100ms var(--um-ease);
+}
+
+.um-speak-btn > svg {
+  display: block;
+}
+
+.um-speak-btn:hover {
+  background: var(--um-wash-hover);
+  color: var(--um-ink);
+}
+
+.um-speak-btn:active {
+  transform: scale(0.94);
+}
+
+.um-speak-btn--speaking {
+  background: rgba(255, 136, 118, 0.16);
+  color: var(--um-accent-ink);
+}
+
+.um-speak-btn--speaking:hover {
+  background: rgba(255, 136, 118, 0.24);
+  color: var(--um-accent-ink);
 }
 
 .um-existing-label {
