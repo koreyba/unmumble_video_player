@@ -122,6 +122,14 @@ function mergeRects(a: SelectionAnchor, b: SelectionAnchor): SelectionAnchor {
   return { left, top, width: right - left, height: bottom - top };
 }
 
+function getChromeStorage(): typeof chrome.storage | null {
+  try {
+    return typeof chrome !== "undefined" ? chrome.storage ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useContentOverlay(bridge: VideoSubtitleBridge) {
   const [preferences, setPreferences] = useState<PlayerPreferences>(DEFAULT_PREFERENCES);
   const [isSignedIn, setIsSignedIn] = useState(false);
@@ -199,12 +207,15 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
     void (async () => {
       try {
-        const stored = await chrome.storage.local.get(STORAGE_KEYS.PREFERENCES);
-        if (active) {
-          setPreferences(parsePreferences(stored[STORAGE_KEYS.PREFERENCES]));
+        const localStorage = getChromeStorage()?.local;
+        if (localStorage) {
+          const stored = await localStorage.get(STORAGE_KEYS.PREFERENCES);
+          if (active) {
+            setPreferences(parsePreferences(stored[STORAGE_KEYS.PREFERENCES]));
+          }
         }
       } catch {
-        // Fallback to defaults if storage unavailable
+        // Fallback to defaults if storage unavailable or extension context invalidated
       }
       await refreshAuthStatus();
     })();
@@ -234,13 +245,26 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       }
     };
 
-    chrome.storage.onChanged.addListener(handleStorageChange);
+    const storageEvents = getChromeStorage()?.onChanged ?? null;
+    if (storageEvents) {
+      try {
+        storageEvents.addListener(handleStorageChange);
+      } catch {
+        // Ignore if extension context was invalidated
+      }
+    }
     doc.addEventListener("visibilitychange", handleVisibilityOrFocus);
     win.addEventListener("focus", handleVisibilityOrFocus);
     return () => {
       active = false;
       checkRef.current = null;
-      chrome.storage.onChanged.removeListener(handleStorageChange);
+      if (storageEvents) {
+        try {
+          storageEvents.removeListener(handleStorageChange);
+        } catch {
+          // Ignore if extension context was invalidated
+        }
+      }
       doc.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       win.removeEventListener("focus", handleVisibilityOrFocus);
     };
@@ -664,9 +688,16 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       preferencesRef.current = next;
       setPreferences(next);
       if (persist) {
-        void chrome.storage.local
-          .set({ [STORAGE_KEYS.PREFERENCES]: next })
-          .catch(() => {});
+        try {
+          const localStorage = getChromeStorage()?.local;
+          if (localStorage) {
+            void localStorage
+              .set({ [STORAGE_KEYS.PREFERENCES]: next })
+              .catch(() => {});
+          }
+        } catch {
+          // Ignore if storage unavailable or extension context invalidated
+        }
       }
     },
     [],

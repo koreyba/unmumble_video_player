@@ -515,4 +515,28 @@ describe("translation-aware saves", () => {
     expect(ui.queryByLabelText(saved)).toBeNull();
     expect(ui.write).toHaveBeenCalledTimes(step === "save" ? 1 : 0);
   });
+
+  it("mounts and unmounts cleanly when chrome.storage is unavailable or invalidated", async () => {
+    Object.defineProperty(globalThis, "chrome", {
+      configurable: true,
+      value: {},
+    });
+
+    const video = document.createElement("video");
+    const fakeBridge = {
+      getVideo: () => video,
+      subscribe: (listener: CueListener) => {
+        listener(null);
+        return () => {};
+      },
+      getOrderedCues: () => [],
+      setLocalCues: vi.fn(),
+    } as unknown as VideoSubtitleBridge;
+
+    let rendered: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      rendered = render(<ContentApp bridge={fakeBridge} />);
+    });
+    expect(() => rendered?.unmount()).not.toThrow();
+  });
 });

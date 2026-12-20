@@ -9,6 +9,15 @@ import type {
 
 async function sendMessage<T>(request: ExtensionRequest): Promise<ExtensionResponse<T>> {
   try {
+    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
+      return {
+        ok: false,
+        error: {
+          code: "network",
+          message: "Extension context was reloaded. Refresh this tab.",
+        },
+      };
+    }
     const response = (await chrome.runtime.sendMessage(request)) as
       | ExtensionResponse<T>
       | undefined;
