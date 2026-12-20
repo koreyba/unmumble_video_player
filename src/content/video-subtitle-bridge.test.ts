@@ -474,4 +474,179 @@ describe("Plyr / second-player bridge integration", () => {
 
     bridge.destroy();
   });
+
+  it("never flashes a hidden Russian track during a cue gap on a native showing English track", () => {
+    const video = document.createElement("video");
+    document.body.appendChild(video);
+
+    const ruCue = { text: "Я же говорил тебе не делать этого.", startTime: 10, endTime: 13.4 };
+    const enCue1 = { text: "I told you not to do that.", startTime: 10, endTime: 12.8 };
+    const enCue2 = { text: "Now look what happened.", startTime: 13.5, endTime: 15.2 };
+
+    const ruTrack: Partial<TextTrack> = {
+      mode: "hidden",
+      kind: "subtitles",
+      activeCues: [ruCue] as unknown as TextTrackCueList,
+      cues: [ruCue] as unknown as TextTrackCueList,
+    };
+    const enTrack: Partial<TextTrack> = {
+      mode: "showing",
+      kind: "subtitles",
+      activeCues: [enCue1] as unknown as TextTrackCueList,
+      cues: [enCue1, enCue2] as unknown as TextTrackCueList,
+    };
+
+    attachFakeTracks(video, [ruTrack, enTrack]);
+
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((cue) => seen.push(cue?.text ?? null));
+    expect(seen).toEqual(["I told you not to do that."]);
+
+    // English cue #1 ends at 12.8s while hidden Russian cue #1 still lingers until 13.4s
+    const attachedEnTrack = video.textTracks[1] as unknown as {
+      activeCues: TextTrackCueList;
+      mode: TextTrackMode;
+    };
+    attachedEnTrack.activeCues = [] as unknown as TextTrackCueList;
+
+    expect(extractActiveCueFromTracks(video.textTracks)).toBeNull();
+
+    const gapSeen: Array<string | null> = [];
+    bridge.subscribe((cue) => gapSeen.push(cue?.text ?? null));
+    expect(gapSeen).toEqual([null]);
+    expect(bridge.getOrderedCues().map((c) => c.text)).toEqual([
+      "I told you not to do that.",
+      "Now look what happened.",
+    ]);
+
+    // English track temporarily becomes disabled during track switch while Russian stays hidden
+    attachedEnTrack.mode = "disabled";
+    const switchSeen: Array<string | null> = [];
+    bridge.subscribe((cue) => switchSeen.push(cue?.text ?? null));
+    expect(switchSeen).toEqual([null]);
+    expect(bridge.getOrderedCues()).toEqual([]);
+
+    bridge.destroy();
+  });
+
+  it("never flashes a hidden Russian track in Plyr/custom players when English cue ends earlier than Russian cue", () => {
+    document.body.innerHTML = `
+      <div class="plyr plyr--full-ui plyr--video plyr--captions-active">
+        <div class="plyr__video-wrapper"><video></video></div>
+        <div class="plyr__captions">
+          <span class="plyr__caption">I told you not to do that.</span>
+        </div>
+      </div>
+    `;
+
+    const video = document.querySelector<HTMLVideoElement>("video");
+    const captionEl = document.querySelector<HTMLElement>(".plyr__caption");
+    if (!video || !captionEl) throw new Error("Expected Plyr DOM elements");
+
+    const ruCue = { text: "Я же говорил тебе не делать этого.", startTime: 10, endTime: 13.4 };
+    const enCue1 = { text: "I told you not to do that.", startTime: 10, endTime: 12.8 };
+    const enCue2 = { text: "Now look what happened.", startTime: 13.5, endTime: 15.2 };
+
+    const ruTrack: Partial<TextTrack> = {
+      mode: "hidden",
+      kind: "subtitles",
+      activeCues: [ruCue] as unknown as TextTrackCueList,
+      cues: [ruCue] as unknown as TextTrackCueList,
+    };
+    const enTrack: Partial<TextTrack> = {
+      mode: "hidden",
+      kind: "subtitles",
+      activeCues: [enCue1] as unknown as TextTrackCueList,
+      cues: [enCue1, enCue2] as unknown as TextTrackCueList,
+    };
+
+    attachFakeTracks(video, [ruTrack, enTrack]);
+
+    const bridge = new VideoSubtitleBridge(video);
+    const initial: Array<string | null> = [];
+    bridge.subscribe((cue) => initial.push(cue?.text ?? null));
+    expect(initial).toEqual(["I told you not to do that."]);
+
+    // Frame A: English cue #1 ends in textTracks 1 frame before Plyr clears .plyr__caption;
+    // Russian is now the ONLY hidden track with an active cue. Must keep English, never flash Russian.
+    const attachedEnTrack = video.textTracks[1] as unknown as {
+      activeCues: TextTrackCueList;
+    };
+    attachedEnTrack.activeCues = [] as unknown as TextTrackCueList;
+
+    expect(
+      extractActiveCueFromTracks(video.textTracks, {
+        allowHidden: true,
+        domCaptionHint: "I told you not to do that.",
+        requireDomMatchWhenMultiple: true,
+      }),
+    ).toBeNull();
+
+    const staleDomSeen: Array<string | null> = [];
+    bridge.subscribe((cue) => staleDomSeen.push(cue?.text ?? null));
+    expect(staleDomSeen).toEqual(["I told you not to do that."]);
+
+    // Frame B: Plyr clears .plyr__caption during the gap while Russian cue still lingers.
+    // Must emit null (never Russian) and keep ordered cues locked to English.
+    captionEl.textContent = "";
+    const gapSeen: Array<string | null> = [];
+    bridge.subscribe((cue) => gapSeen.push(cue?.text ?? null));
+    expect(gapSeen).toEqual([null]);
+    expect(bridge.getOrderedCues().map((c) => c.text)).toEqual([
+      "I told you not to do that.",
+      "Now look what happened.",
+    ]);
+
+    bridge.destroy();
+  });
+
+  it("never flashes Russian when an unknown custom player removes its caption node during a cue gap", () => {
+    document.body.innerHTML = `
+      <div class="custom-player-shell">
+        <div class="video-wrap"><video></video></div>
+        <div class="custom-subs-wrap"><span class="line">I told you not to do that.</span></div>
+      </div>
+    `;
+
+    const video = document.querySelector<HTMLVideoElement>("video");
+    const subsWrap = document.querySelector<HTMLElement>(".custom-subs-wrap");
+    if (!video || !subsWrap) throw new Error("Expected custom player elements");
+
+    const ruCue = { text: "Я же говорил тебе не делать этого.", startTime: 10, endTime: 13.4 };
+    const enCue = { text: "I told you not to do that.", startTime: 10, endTime: 12.8 };
+
+    const ruTrack: Partial<TextTrack> = {
+      mode: "hidden",
+      kind: "subtitles",
+      activeCues: [ruCue] as unknown as TextTrackCueList,
+      cues: [ruCue] as unknown as TextTrackCueList,
+    };
+    const enTrack: Partial<TextTrack> = {
+      mode: "hidden",
+      kind: "subtitles",
+      activeCues: [enCue] as unknown as TextTrackCueList,
+      cues: [enCue] as unknown as TextTrackCueList,
+    };
+
+    attachFakeTracks(video, [ruTrack, enTrack]);
+
+    const bridge = new VideoSubtitleBridge(video);
+    const initial: Array<string | null> = [];
+    bridge.subscribe((cue) => initial.push(cue?.text ?? null));
+    expect(initial).toEqual(["I told you not to do that."]);
+
+    // Host player unmounts the caption element between cues while Russian cue still lingers
+    subsWrap.remove();
+    const attachedEnTrack = video.textTracks[1] as unknown as {
+      activeCues: TextTrackCueList;
+    };
+    attachedEnTrack.activeCues = [] as unknown as TextTrackCueList;
+
+    const gapSeen: Array<string | null> = [];
+    bridge.subscribe((cue) => gapSeen.push(cue?.text ?? null));
+    expect(gapSeen).toEqual([null]);
+
+    bridge.destroy();
+  });
 });

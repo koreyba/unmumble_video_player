@@ -136,6 +136,29 @@ function extractCueFromSingleTrack(track: TextTrack): ExtractedTrackMatch | null
   };
 }
 
+function collectSubtitleTracks(tracks: TextTrackList): TextTrack[] {
+  const result: TextTrack[] = [];
+  for (let i = 0; i < tracks.length; i += 1) {
+    const track = tracks[i];
+    if (!track || !isSubtitleTrackKind(track)) continue;
+    result.push(track);
+  }
+  return result;
+}
+
+function collectSubtitleTracksByMode(
+  tracks: TextTrackList,
+  mode: TextTrackMode,
+): TextTrack[] {
+  const result: TextTrack[] = [];
+  for (let i = 0; i < tracks.length; i += 1) {
+    const track = tracks[i];
+    if (!track || track.mode !== mode || !isSubtitleTrackKind(track)) continue;
+    result.push(track);
+  }
+  return result;
+}
+
 function collectHiddenTrackMatches(tracks: TextTrackList): ExtractedTrackMatch[] {
   const hiddenMatches: ExtractedTrackMatch[] = [];
   for (let i = 0; i < tracks.length; i += 1) {
@@ -186,8 +209,11 @@ export function extractActiveCueFromTracks(
   tracks: TextTrackList,
   options?: ExtractTrackCueOptions,
 ): LiveSubtitleCue | null {
-  const showing = findShowingTrackMatch(tracks);
-  if (showing) return showing.cue;
+  const showingTracks = collectSubtitleTracksByMode(tracks, "showing");
+  if (showingTracks.length > 0) {
+    const showing = findShowingTrackMatch(tracks);
+    return showing?.cue ?? null;
+  }
 
   const allowHidden = options?.allowHidden ?? true;
   if (!allowHidden) return null;
@@ -204,7 +230,15 @@ export function extractActiveCueFromTracks(
     if (matched) return matched.cue;
   }
 
-  if (options?.requireDomMatchWhenMultiple && hiddenMatches.length > 1) {
+  const subtitleTracks = collectSubtitleTracks(tracks);
+  if (
+    options?.requireDomMatchWhenMultiple &&
+    (subtitleTracks.length > 1 || hiddenMatches.length > 1)
+  ) {
+    return null;
+  }
+
+  if (hintKey && subtitleTracks.length > 1) {
     return null;
   }
 
@@ -270,6 +304,8 @@ export class VideoSubtitleBridge {
   private observedDomCues: ContextCueItem[] = [];
   private lastMediaSrc = "";
   private lastActiveTrack: TextTrack | null = null;
+  private hasSeenShowingTrack = false;
+  private hasObservedDomCaptions = false;
   private discoveredCaptionEl: HTMLElement | null = null;
   private observedRoot: HTMLElement | null = null;
   private domObserver: MutationObserver | null = null;
@@ -338,11 +374,17 @@ export class VideoSubtitleBridge {
     }
 
     const tracks = this.video.textTracks;
-    for (let i = 0; i < tracks.length; i += 1) {
-      const track = tracks[i];
-      if (!track || track.mode !== "showing" || !isSubtitleTrackKind(track)) continue;
-      const items = readTrackOrderedCues(track);
-      if (items.length > 0) return items;
+    const showingTracks = collectSubtitleTracksByMode(tracks, "showing");
+    if (showingTracks.length > 0) {
+      if (this.lastActiveTrack && showingTracks.includes(this.lastActiveTrack)) {
+        const items = readTrackOrderedCues(this.lastActiveTrack);
+        if (items.length > 0) return items;
+      }
+      for (const track of showingTracks) {
+        const items = readTrackOrderedCues(track);
+        if (items.length > 0) return items;
+      }
+      return [];
     }
 
     if (!areHostCaptionsEnabled(this.video)) {
@@ -358,17 +400,19 @@ export class VideoSubtitleBridge {
       if (items.length > 0) return items;
     }
 
-    const hiddenSubtitleTracks: TextTrack[] = [];
-    for (let i = 0; i < tracks.length; i += 1) {
-      const track = tracks[i];
-      if (!track || track.mode !== "hidden" || !isSubtitleTrackKind(track)) continue;
-      if (track.cues && track.cues.length > 0) {
-        hiddenSubtitleTracks.push(track);
-      }
-    }
+    if (!this.hasSeenShowingTrack) {
+      const subtitleTracks = collectSubtitleTracks(tracks);
+      const hiddenSubtitleTracks = subtitleTracks.filter(
+        (track) => track.mode === "hidden" && track.cues && track.cues.length > 0,
+      );
 
-    if (hiddenSubtitleTracks.length === 1 && hiddenSubtitleTracks[0]) {
-      return readTrackOrderedCues(hiddenSubtitleTracks[0]);
+      if (
+        subtitleTracks.length === 1 &&
+        hiddenSubtitleTracks.length === 1 &&
+        hiddenSubtitleTracks[0]
+      ) {
+        return readTrackOrderedCues(hiddenSubtitleTracks[0]);
+      }
     }
 
     if (this.observedDomCues.length > 0) {
@@ -403,6 +447,9 @@ export class VideoSubtitleBridge {
     for (const track of this.attachedTracks) {
       track.removeEventListener("cuechange", this.scheduleRefresh);
     }
+    this.lastActiveTrack = null;
+    this.hasSeenShowingTrack = false;
+    this.hasObservedDomCaptions = false;
     this.attachedTracks.clear();
     this.listeners.clear();
   }
@@ -425,6 +472,8 @@ export class VideoSubtitleBridge {
   private readonly handleMediaEmptied = (): void => {
     this.observedDomCues = [];
     this.lastActiveTrack = null;
+    this.hasSeenShowingTrack = false;
+    this.hasObservedDomCaptions = false;
     this.lastMediaSrc = this.video.currentSrc || this.video.src || "";
     this.scheduleRefresh();
   };
@@ -434,6 +483,8 @@ export class VideoSubtitleBridge {
     if (nextSrc && nextSrc !== this.lastMediaSrc) {
       this.observedDomCues = [];
       this.lastActiveTrack = null;
+      this.hasSeenShowingTrack = false;
+      this.hasObservedDomCaptions = false;
       this.lastMediaSrc = nextSrc;
     }
     this.scheduleRefresh();
@@ -484,23 +535,32 @@ export class VideoSubtitleBridge {
       return null;
     }
 
-    // Priority 1: native "showing" track
-    const showingMatch = findShowingTrackMatch(this.video.textTracks);
-    if (showingMatch) {
-      this.lastActiveTrack = showingMatch.track;
-      return showingMatch.cue;
-    }
-
-    // Priority 2: "hidden" tracks rendered by custom players (Plyr, Alloha, Video.js, etc.)
-    const allowHidden = areHostCaptionsEnabled(this.video);
+    const tracks = this.video.textTracks;
     const knownDomText = this.readKnownDomCaptionText();
 
-    if (allowHidden) {
-      const hiddenMatches = collectHiddenTrackMatches(this.video.textTracks);
-      if (hiddenMatches.length > 0) {
+    // Priority 1: native "showing" track(s).
+    // Once any subtitle track is in native "showing" mode, never fall through to
+    // "hidden" tracks during gaps between cues (otherwise another language track
+    // kept in mode="hidden" flashes whenever the selected cue ends earlier).
+    const showingTracks = collectSubtitleTracksByMode(tracks, "showing");
+    if (showingTracks.length > 0) {
+      this.hasSeenShowingTrack = true;
+
+      if (showingTracks.length === 1 && showingTracks[0]) {
+        const activeTrack = showingTracks[0];
+        this.lastActiveTrack = activeTrack;
+        const match = extractCueFromSingleTrack(activeTrack);
+        if (match) return match.cue;
+        if (activeTrack.cues && activeTrack.cues.length > 0) {
+          return null;
+        }
+      } else {
         if (knownDomText) {
+          const showingMatches = showingTracks
+            .map((track) => extractCueFromSingleTrack(track))
+            .filter((match): match is ExtractedTrackMatch => match !== null);
           const matched = pickHiddenMatchByHint(
-            hiddenMatches,
+            showingMatches,
             normalizeCaptionComparisonKey(knownDomText),
           );
           if (matched) {
@@ -509,41 +569,98 @@ export class VideoSubtitleBridge {
           }
         }
 
-        // Dynamically locate whatever DOM element the player is rendering captions into,
-        // suppress it to avoid duplicate subtitles, and select the exact active language track.
-        const candidateKeys = hiddenMatches.map((m) =>
-          normalizeCaptionComparisonKey(m.cue.text),
-        );
-        const discovered = findMatchingCaptionElement(this.video, candidateKeys);
-        if (discovered) {
-          this.markSuppressedCaptionElement(discovered.element);
-          const matched = hiddenMatches[discovered.candidateIndex];
-          if (matched) {
-            this.lastActiveTrack = matched.track;
-            return matched.cue;
+        if (this.lastActiveTrack && showingTracks.includes(this.lastActiveTrack)) {
+          const match = extractCueFromSingleTrack(this.lastActiveTrack);
+          if (match) return match.cue;
+          if (this.lastActiveTrack.cues && this.lastActiveTrack.cues.length > 0) {
+            return null;
           }
         }
 
-        // If a previously discovered host caption container is currently empty while
-        // hidden tracks have active cues, the user turned captions OFF in the host player.
-        if (this.discoveredCaptionEl?.isConnected && !knownDomText) {
-          return null;
+        const showingMatch = findShowingTrackMatch(tracks);
+        if (showingMatch) {
+          this.lastActiveTrack = showingMatch.track;
+          return showingMatch.cue;
         }
+      }
 
-        // Never guess an arbitrary language when multiple hidden tracks are active
-        // without DOM confirmation (avoids showing Russian when English is selected or off).
-        if (hiddenMatches.length === 1 && hiddenMatches[0]) {
-          this.lastActiveTrack = hiddenMatches[0].track;
-          return hiddenMatches[0].cue;
-        }
-
+      if (
+        !knownDomText ||
+        showingTracks.some((track) => track.cues && track.cues.length > 0)
+      ) {
         return null;
+      }
+    } else {
+      // Priority 2: "hidden" tracks rendered by custom players (Plyr, Alloha, Video.js, etc.)
+      const allowHidden = areHostCaptionsEnabled(this.video);
+
+      if (allowHidden) {
+        const hiddenMatches = collectHiddenTrackMatches(tracks);
+        if (hiddenMatches.length > 0) {
+          if (knownDomText) {
+            this.hasObservedDomCaptions = true;
+            const matched = pickHiddenMatchByHint(
+              hiddenMatches,
+              normalizeCaptionComparisonKey(knownDomText),
+            );
+            if (matched) {
+              this.lastActiveTrack = matched.track;
+              return matched.cue;
+            }
+          }
+
+          // Dynamically locate whatever DOM element the player is rendering captions into,
+          // suppress it to avoid duplicate subtitles, and select the exact active language track.
+          const candidateKeys = hiddenMatches.map((m) =>
+            normalizeCaptionComparisonKey(m.cue.text),
+          );
+          const discovered = findMatchingCaptionElement(this.video, candidateKeys);
+          if (discovered) {
+            this.hasObservedDomCaptions = true;
+            this.markSuppressedCaptionElement(discovered.element);
+            const matched = hiddenMatches[discovered.candidateIndex];
+            if (matched) {
+              this.lastActiveTrack = matched.track;
+              return matched.cue;
+            }
+          }
+
+          // If a previously discovered host caption container is currently empty while
+          // hidden tracks have active cues, the user turned captions OFF or the selected
+          // track is in a gap between cues.
+          if (this.discoveredCaptionEl?.isConnected && !knownDomText) {
+            return null;
+          }
+
+          // Only accept an unconfirmed hidden track when no conflicting DOM text exists,
+          // the player hasn't been observed using DOM captions or native "showing" tracks,
+          // and there is strictly one subtitle track in total (preventing cross-language
+          // flashes when another hidden language track still has an active cue during a gap).
+          const subtitleTracks = collectSubtitleTracks(tracks);
+          const soleMatch = hiddenMatches.length === 1 ? hiddenMatches[0] : null;
+          if (
+            soleMatch &&
+            !knownDomText &&
+            !this.hasObservedDomCaptions &&
+            !this.hasSeenShowingTrack &&
+            subtitleTracks.length === 1 &&
+            (!this.lastActiveTrack || this.lastActiveTrack === soleMatch.track)
+          ) {
+            this.lastActiveTrack = soleMatch.track;
+            return soleMatch.cue;
+          }
+
+          if (!knownDomText) {
+            return null;
+          }
+        }
       }
     }
 
     // Priority 3: DOM-only fallback when custom player (e.g. PlayerJS) renders captions
     // directly into DOM elements without exposing cues on video.textTracks.
     if (knownDomText) {
+      this.hasObservedDomCaptions = true;
       const recorded = recordObservedDomCue(
         this.observedDomCues,
         knownDomText,
