@@ -72,6 +72,7 @@ export function ContentApp({ bridge }: ContentAppProps) {
           onDragFocusToken={overlay.handleDragFocusToken}
           onFinishDrag={overlay.finishDragSelection}
           onUpdateLayout={overlay.updateSubtitleLayout}
+          onTranslateCue={overlay.lookupFullCue}
           onPreviousCue={overlay.goToPreviousCue}
           onNextCue={overlay.goToNextCue}
         />

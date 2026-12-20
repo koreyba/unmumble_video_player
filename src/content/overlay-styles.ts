@@ -123,6 +123,78 @@ export const OVERLAY_CSS = `
   transform: translateY(-50%) scale(0.93);
 }
 
+/* Subtle translucent full-line translate button beside Next (visible on subtitle hover/focus) */
+.um-translate-btn {
+  position: absolute;
+  top: 50%;
+  right: 52px;
+  transform: translateY(-50%) scale(0.92);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(247, 245, 242, 0.1);
+  background: rgba(20, 20, 22, 0.56);
+  backdrop-filter: blur(12px);
+  color: rgba(247, 245, 242, 0.72);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--um-ease),
+    transform 160ms var(--um-ease),
+    color 140ms var(--um-ease),
+    background 140ms var(--um-ease),
+    border-color 140ms var(--um-ease),
+    box-shadow 140ms var(--um-ease);
+}
+
+.um-translate-btn--solo {
+  right: 14px;
+}
+
+.um-sub-box:hover .um-translate-btn,
+.um-sub-box:focus-within .um-translate-btn,
+.um-translate-btn:focus-visible {
+  opacity: 0.86;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+}
+
+.um-sub-box--moving .um-translate-btn,
+.um-sub-box--resizing .um-translate-btn {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.um-sub-box:hover .um-translate-btn:hover,
+.um-sub-box:hover .um-translate-btn--active,
+.um-sub-box:focus-within .um-translate-btn--active,
+.um-translate-btn:focus-visible {
+  opacity: 1;
+}
+
+.um-translate-btn:hover,
+.um-translate-btn--active {
+  background: var(--um-paper-glass);
+  border-color: rgba(255, 136, 118, 0.4);
+  color: var(--um-accent-ink);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.um-translate-btn:active {
+  transform: translateY(-50%) scale(0.93);
+}
+
+.um-translate-btn:focus-visible {
+  outline: 2px solid var(--um-accent-ink);
+  outline-offset: 2px;
+}
+
 .um-sub-box {
   position: relative;
   pointer-events: auto;
@@ -146,6 +218,10 @@ export const OVERLAY_CSS = `
 
 .um-sub-box:hover {
   border-color: rgba(247, 245, 242, 0.14);
+}
+
+.um-sub-box--with-translate {
+  padding-inline: 90px;
 }
 
 .um-sub-box--frozen {
@@ -419,6 +495,13 @@ export const OVERLAY_CSS = `
   word-break: break-word;
 }
 
+.um-term--compact {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.38;
+}
+
 .um-speak-btn {
   display: inline-flex;
   align-items: center;
@@ -490,6 +573,7 @@ export const OVERLAY_CSS = `
 }
 
 .um-translation-input {
+  display: block;
   width: 100%;
   min-height: 38px;
   padding: 8px 11px;
@@ -498,10 +582,14 @@ export const OVERLAY_CSS = `
   background: var(--um-wash);
   color: var(--um-ink);
   font-family: inherit;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 500;
+  line-height: 1.44;
   letter-spacing: -0.01em;
+  resize: none;
+  overflow: hidden;
   outline: none;
+  field-sizing: content;
   transition: border-color 140ms var(--um-ease), background 140ms var(--um-ease);
 }
 
@@ -512,6 +600,10 @@ export const OVERLAY_CSS = `
 
 .um-translation-input::placeholder {
   color: var(--um-quiet);
+}
+
+.um-popover--full-line {
+  width: min(368px, calc(100vw - 24px));
 }
 
 .um-status-text {
@@ -684,6 +776,14 @@ export const OVERLAY_CSS = `
   font-size: 11px;
   color: var(--um-quiet);
   opacity: 0.78;
+}
+
+@media (hover: none) {
+  .um-translate-btn {
+    opacity: 0.86;
+    pointer-events: auto;
+    transform: translateY(-50%) scale(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

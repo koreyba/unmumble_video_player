@@ -58,6 +58,7 @@ export interface ActiveLookupState {
   readonly startTokenId: number;
   readonly endTokenId: number;
   readonly anchor: SelectionAnchor;
+  readonly mode?: "selection" | "full_line";
   readonly translationStatus: "loading" | "ready" | "error";
   readonly translation: string;
   readonly translationError: ExtensionErrorPayload | null;
@@ -397,7 +398,12 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   }, [isActiveOnSite, term, draft, translationContext, startCheck]);
 
   const commitSelection = useCallback(
-    (startId: number, endId: number, anchor: SelectionAnchor) => {
+    (
+      startId: number,
+      endId: number,
+      anchor: SelectionAnchor,
+      options?: { readonly mode?: "selection" | "full_line" },
+    ) => {
       if (!cue) return;
       const term = extractPhraseFromTokenRange(cue, startId, endId);
       if (!term) return;
@@ -405,6 +411,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       pauseForLookupIfNeeded();
 
       lookupSeqRef.current += 1;
+      const mode = options?.mode ?? "selection";
       const currentLiveCue = liveCueRef.current;
       const surroundingContext =
         currentLiveCue?.surroundingContext || cue.contextSentence;
@@ -427,6 +434,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         startTokenId: Math.min(startId, endId),
         endTokenId: Math.max(startId, endId),
         anchor,
+        mode,
         translationStatus: "loading",
         translation: "",
         translationError: null,
@@ -456,6 +464,27 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       return true;
     },
     [clearSelection, lookup, video],
+  );
+
+  const lookupFullCue = useCallback(
+    (anchor: SelectionAnchor) => {
+      if (!cue || cue.wordTokens.length === 0) return;
+      const firstToken = cue.wordTokens[0];
+      const lastToken = cue.wordTokens[cue.wordTokens.length - 1];
+      if (!firstToken || !lastToken) return;
+      if (
+        lookup &&
+        (lookup.mode === "full_line" ||
+          (lookup.startTokenId === firstToken.id && lookup.endTokenId === lastToken.id))
+      ) {
+        dismissLookup();
+        return;
+      }
+      commitSelection(firstToken.id, lastToken.id, anchor, {
+        mode: "full_line",
+      });
+    },
+    [commitSelection, cue, dismissLookup, lookup],
   );
 
   const retryTranslation = useCallback(() => {
@@ -885,6 +914,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     handleTokenPointerDown,
     handleDragFocusToken,
     finishDragSelection,
+    lookupFullCue,
     dismissLookup,
     retryTranslation,
     translateFullLine,

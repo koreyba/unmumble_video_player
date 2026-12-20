@@ -237,6 +237,189 @@ describe("ContentApp phrase navigation stability", () => {
 
     expect(container.querySelector(".um-sub-box")).toBeNull();
   });
+
+  it("opens the lookup popover directly for the full subtitle line on translate button click and toggles closed on second click", async () => {
+    installChromeMock();
+    const send = vi.fn(async (msg: ExtensionRequest) => {
+      if (msg.type === "UNMUMBLE_STATUS") {
+        return { ok: true, data: { user: { id: "u1", email: "u@e.com", name: "Denys" } } };
+      }
+      if (msg.type === "TRANSLATE_TEXT") {
+        return {
+          ok: true,
+          data: { translation: "Знаешь, я снова задумался о путешествиях во времени." },
+        };
+      }
+      if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
+        return { ok: true, data: { match: "none" } };
+      }
+      return { ok: true, data: {} };
+    });
+    chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
+
+    const video = document.createElement("video");
+    let paused = false;
+    Object.defineProperty(video, "paused", {
+      configurable: true,
+      get: () => paused,
+    });
+    video.pause = vi.fn(() => {
+      paused = true;
+    });
+    video.play = vi.fn(async () => {
+      paused = false;
+    });
+
+    const lineText = "You know, I've been thinking\nabout time travel again.";
+    const fakeBridge = {
+      getVideo: () => video,
+      getOrderedCues: () => [{ startTime: 1, endTime: 5, text: lineText }],
+      setLocalCues: vi.fn(),
+      hasLocalCues: () => false,
+      syncPlayerContainer: vi.fn(),
+      destroy: vi.fn(),
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: lineText,
+          surroundingContext: "You know, I've been thinking about time travel again.",
+          startTime: 1,
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container, getByLabelText, getByDisplayValue, queryByText } = render(
+      <ContentApp bridge={fakeBridge} />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const translateBtn = getByLabelText("Translate full line");
+    await act(async () => {
+      fireEvent.click(translateBtn);
+    });
+
+    expect(paused).toBe(true);
+    const popover = container.querySelector(".um-popover");
+    expect(popover).not.toBeNull();
+    expect(popover?.classList.contains("um-popover--full-line")).toBe(true);
+    expect(
+      getByDisplayValue("Знаешь, я снова задумался о путешествиях во времени."),
+    ).toBeTruthy();
+    // Single auto-growing textarea with compact heading and no duplicated second line box
+    expect(container.querySelector(".um-term--compact")?.textContent).toBe(
+      "You know, I've been thinking about time travel again",
+    );
+    expect(container.querySelector("textarea.um-translation-input")).not.toBeNull();
+    expect(container.querySelector(".um-line-translation")).toBeNull();
+    expect(queryByText("Translate line")).toBeNull();
+
+    // Subtitle words remain clean without per-word highlight blocks
+    expect(container.querySelectorAll(".um-word--selected")).toHaveLength(0);
+
+    expect(send).toHaveBeenCalledWith({
+      type: "TRANSLATE_TEXT",
+      text: "You know, I've been thinking about time travel again",
+      context: "You know, I've been thinking about time travel again.",
+    });
+
+    // Clicking the translate button again dismisses the popover and resumes playback
+    await act(async () => {
+      fireEvent.click(translateBtn);
+    });
+    expect(container.querySelector(".um-popover")).toBeNull();
+    expect(paused).toBe(false);
+  });
+
+  it("switches from a single-word lookup to full-line lookup on translate button click and supports saving the full line", async () => {
+    installChromeMock();
+    const send = vi.fn(async (msg: ExtensionRequest) => {
+      if (msg.type === "UNMUMBLE_STATUS") {
+        return { ok: true, data: { user: { id: "u1", email: "u@e.com", name: "Denys" } } };
+      }
+      if (msg.type === "TRANSLATE_TEXT") {
+        const text = msg.text;
+        return {
+          ok: true,
+          data: {
+            translation:
+              text === "Quantum" ? "Квантовый" : "Квантовый фотон проходит через щель",
+          },
+        };
+      }
+      if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
+        return { ok: true, data: { match: "none" } };
+      }
+      if (msg.type === "UNMUMBLE_SAVE_PHRASE") {
+        return { ok: true, data: { status: "added" } };
+      }
+      return { ok: true, data: {} };
+    });
+    chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
+
+    const video = document.createElement("video");
+    let paused = false;
+    Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
+    video.pause = vi.fn(() => {
+      paused = true;
+    });
+    video.play = vi.fn(async () => {
+      paused = false;
+    });
+
+    const lineText = "Quantum photon crosses the slit.";
+    const fakeBridge = {
+      getVideo: () => video,
+      getOrderedCues: () => [{ startTime: 1, endTime: 5, text: lineText }],
+      setLocalCues: vi.fn(),
+      hasLocalCues: () => false,
+      syncPlayerContainer: vi.fn(),
+      destroy: vi.fn(),
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: lineText,
+          surroundingContext: lineText,
+          startTime: 1,
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container, getByLabelText, getByDisplayValue } = render(
+      <ContentApp bridge={fakeBridge} />,
+    );
+    await act(async () => {});
+
+    // 1. Click a single word first -> word is highlighted and word translation opens
+    const firstWord = container.querySelector<HTMLElement>("[data-token-id]");
+    if (!firstWord) throw new Error("Expected word token");
+    fireEvent.pointerDown(firstWord, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(firstWord, { button: 0, pointerId: 1 });
+    await act(async () => {});
+    expect(getByDisplayValue("Квантовый")).toBeTruthy();
+    expect(container.querySelectorAll(".um-word--selected")).toHaveLength(1);
+
+    // 2. Click Translate full line -> switches cleanly to full-line mode and clears word highlights
+    await act(async () => {
+      fireEvent.click(getByLabelText("Translate full line"));
+    });
+    expect(paused).toBe(true);
+    expect(getByDisplayValue("Квантовый фотон проходит через щель")).toBeTruthy();
+    expect(container.querySelectorAll(".um-word--selected")).toHaveLength(0);
+
+    // 3. Save full line to Unmumble
+    await act(async () => {
+      fireEvent.click(getByLabelText("Save to Unmumble"));
+    });
+    expect(send).toHaveBeenCalledWith({
+      type: "UNMUMBLE_SAVE_PHRASE",
+      text: "Quantum photon crosses the slit",
+      translation: "Квантовый фотон проходит через щель",
+      context: "Quantum photon crosses the slit.",
+    });
+    expect(getByLabelText("Saved to Unmumble")).toBeTruthy();
+  });
 });
 
 function pendingReply() {

@@ -12,6 +12,7 @@ import {
   type ResizeSession,
 } from "../../domain/subtitles/layout-drag";
 import type { TokenizedSubtitleCue } from "../../domain/subtitles/tokenize";
+import { TranslateLineIcon } from "../../shared/BrandIcons";
 import { FEATURE_FLAGS } from "../../shared/feature-flags";
 import type { ActiveLookupState, SelectionAnchor } from "../use-content-overlay";
 
@@ -41,6 +42,7 @@ export interface SubtitleOverlayProps {
   readonly onDragFocusToken: (tokenId: number, rect: SelectionAnchor) => void;
   readonly onFinishDrag: (fallbackTokenId?: number, fallbackRect?: SelectionAnchor) => void;
   readonly onUpdateLayout: (patch: SubtitleLayoutPatch, persist: boolean) => void;
+  readonly onTranslateCue?: (anchor: SelectionAnchor) => void;
   readonly onPreviousCue?: () => void;
   readonly onNextCue?: () => void;
 }
@@ -153,6 +155,7 @@ export function SubtitleOverlay({
   onDragFocusToken,
   onFinishDrag,
   onUpdateLayout,
+  onTranslateCue,
   onPreviousCue,
   onNextCue,
 }: SubtitleOverlayProps) {
@@ -167,7 +170,21 @@ export function SubtitleOverlay({
 
   const activeRange =
     dragRange ??
-    (lookup ? ([lookup.startTokenId, lookup.endTokenId] as const) : null);
+    (lookup && lookup.mode !== "full_line"
+      ? ([lookup.startTokenId, lookup.endTokenId] as const)
+      : null);
+
+  const firstWordToken = cue.wordTokens[0];
+  const lastWordToken = cue.wordTokens[cue.wordTokens.length - 1];
+  const canTranslateCue = Boolean(onTranslateCue && firstWordToken && lastWordToken);
+  const isFullCueSelected = Boolean(
+    lookup &&
+      (lookup.mode === "full_line" ||
+        (firstWordToken &&
+          lastWordToken &&
+          lookup.startTokenId === firstWordToken.id &&
+          lookup.endTokenId === lastWordToken.id)),
+  );
 
   const bgAlpha = Math.max(0, Math.min(1, bgOpacityPercent / 100));
   const isTransparentBg = bgAlpha === 0;
@@ -311,7 +328,9 @@ export function SubtitleOverlay({
           ref={boxRef}
           className={`um-sub-box um-sub-box--color-${textColor}${
             isTransparentBg ? " um-sub-box--transparent" : ""
-          }${canMovePosition ? "" : " um-sub-box--frozen"}${
+          }${canTranslateCue && onNextCue ? " um-sub-box--with-translate" : ""}${
+            canMovePosition ? "" : " um-sub-box--frozen"
+          }${
             manipulating === "move"
               ? " um-sub-box--moving"
               : manipulating === "resize"
@@ -452,6 +471,29 @@ export function SubtitleOverlay({
               </span>
             </span>
           ))}
+
+          {canTranslateCue && onTranslateCue ? (
+            <button
+              type="button"
+              className={`um-translate-btn${
+                !onNextCue ? " um-translate-btn--solo" : ""
+              }${isFullCueSelected ? " um-translate-btn--active" : ""}`}
+              aria-label="Translate full line"
+              aria-pressed={isFullCueSelected}
+              title="Translate full line"
+              onPointerDown={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                const box = boxRef.current;
+                if (box) {
+                  onTranslateCue(toAnchor(box));
+                }
+              }}
+            >
+              <TranslateLineIcon size={16} />
+            </button>
+          ) : null}
 
           {onNextCue ? (
             <button
