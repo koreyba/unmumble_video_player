@@ -12,3 +12,5 @@ Thumbs.db
 *.log
 .env
 .env.*
+*service-account*.json
+.cws-service-account.json
