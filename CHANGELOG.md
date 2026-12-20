@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/koreyba/unmumble_video_player/compare/v0.2.0...v0.3.0) (2026-12-20)
+
+
+### Features
+
+* **subtitles:** add hover button to translate full subtitle line ([#8](https://github.com/koreyba/unmumble_video_player/issues/8)) ([7925d7f](https://github.com/koreyba/unmumble_video_player/commit/7925d7fef93da441a7e0f09b31af7700d7dca655))
+
+
+### Bug Fixes
+
+* **subtitles:** prevent hidden track language flashes and guard chrome.storage access ([#5](https://github.com/koreyba/unmumble_video_player/issues/5)) ([57edef1](https://github.com/koreyba/unmumble_video_player/commit/57edef159b8096a94666b82d363aa8384c7c75b0))
+
 ## [0.2.0](https://github.com/koreyba/unmumble_video_player/compare/v0.1.3...v0.2.0) (2026-12-19)
 
 
