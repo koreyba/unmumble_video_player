@@ -99,19 +99,16 @@ function writeStepSummary(markdown) {
   fs.appendFileSync(summaryPath, `${markdown}\n`);
 }
 
-function formatStatusLines(status) {
-  const publishedState = status.publishedItemRevisionStatus?.state ?? "NONE";
-  const publishedVersion =
-    status.publishedItemRevisionStatus?.distributionChannels?.[0]?.crxVersion ??
-    "n/a";
-  const submittedState = status.submittedItemRevisionStatus?.state ?? "NONE";
-  const submittedVersion =
-    status.submittedItemRevisionStatus?.distributionChannels?.[0]?.crxVersion ??
-    "n/a";
+function formatRevision(revision) {
+  const state = revision?.state ?? "NONE";
+  const version = revision?.distributionChannels?.[0]?.crxVersion;
+  return version ? `${state} (v${version})` : state;
+}
 
+function formatStatusLines(status) {
   return [
-    `Published revision: ${publishedState} (v${publishedVersion})`,
-    `Submitted revision: ${submittedState} (v${submittedVersion})`,
+    `Published revision: ${formatRevision(status.publishedItemRevisionStatus)}`,
+    `Submitted revision: ${formatRevision(status.submittedItemRevisionStatus)}`,
     `Last async upload:  ${status.lastAsyncUploadState ?? "n/a"}`,
     `Taken down:         ${Boolean(status.takenDown)}`,
     `Warned:             ${Boolean(status.warned)}`,
