@@ -49,7 +49,7 @@ Creates a clean `unmumble-subtitles-v<version>.zip` from `dist/`. See [CHROMEWEB
 
 Publishing uses a Google Cloud Service Account linked in the Chrome Web Store Developer Dashboard (`Account` → Service account email):
 
-- **From GitHub Actions (manual button):** Go to **Actions → Publish to Chrome Web Store → Run workflow**, choose a mode (`publish`, `staged`, `upload-only`, or `status-only`), and run it. Requires the repository secret `CWS_SERVICE_ACCOUNT_JSON`.
+- **From GitHub Actions (manual button):** Go to **Actions → Publish to Chrome Web Store → Run workflow**, choose a mode (`publish`, `staged`, `upload-only`, or `status-only`), and run it. When targeting a release tag (`v*`), it downloads and SHA-256 verifies the exact `.zip` artifact attached to that GitHub Release (build once); when targeting a branch, it builds and verifies from source. Requires the repository secret `CWS_SERVICE_ACCOUNT_JSON`.
 - **Locally:**
   ```bash
   # Check current review/publication status

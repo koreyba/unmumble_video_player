@@ -63,12 +63,14 @@ jobs:
       - name: Package extension
         run: npm run package
 
-      - name: Attach extension zip to GitHub Release
+      - name: Attach extension zip & checksum to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           VERSION: ${{ needs.release-please.outputs.version }}
         run: |
           ARCHIVE="unmumble-subtitles-v${VERSION}.zip"
+          CHECKSUM="${ARCHIVE}.sha256"
           test -f "$ARCHIVE"
-          gh release upload "$TAG_NAME" "$ARCHIVE" --clobber
+          sha256sum "$ARCHIVE" > "$CHECKSUM"
+          gh release upload "$TAG_NAME" "$ARCHIVE" "$CHECKSUM" --clobber
