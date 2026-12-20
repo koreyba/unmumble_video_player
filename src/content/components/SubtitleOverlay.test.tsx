@@ -397,4 +397,158 @@ describe("SubtitleOverlay", () => {
     expect(onNextCue).toHaveBeenCalledTimes(1);
     expect(onUpdateLayout).not.toHaveBeenCalled();
   });
+
+  it("renders a hover-only translate full line button inside .um-sub-box beside Next and invokes onTranslateCue without moving the box", () => {
+    const cue = tokenizeSubtitleCue("SHELDON: You know, I've been thinking\nabout time travel again.");
+    const onTranslateCue = vi.fn();
+    const onUpdateLayout = vi.fn();
+    const firstToken = cue.wordTokens[0];
+    const lastToken = cue.wordTokens[cue.wordTokens.length - 1];
+    if (!firstToken || !lastToken) throw new Error("Expected tokenized words");
+    const firstId = firstToken.id;
+    const lastId = lastToken.id;
+
+    const { container, getByLabelText, rerender } = render(
+      <SubtitleOverlay
+        cue={cue}
+        fontSizePx={24}
+        bottomPercent={10}
+        offsetXPercent={12}
+        maxWidthPercent={78}
+        bgOpacityPercent={70}
+        positionFrozen={false}
+        lookup={null}
+        dragRange={null}
+        isDragging={false}
+        onTokenPointerDown={vi.fn()}
+        onDragFocusToken={vi.fn()}
+        onFinishDrag={vi.fn()}
+        onUpdateLayout={onUpdateLayout}
+        onTranslateCue={onTranslateCue}
+        onPreviousCue={vi.fn()}
+        onNextCue={vi.fn()}
+      />,
+    );
+
+    const box = container.querySelector<HTMLElement>(".um-sub-box");
+    const translateBtn = getByLabelText("Translate full line");
+    if (!box) throw new Error("Expected .um-sub-box");
+
+    expect(box.contains(translateBtn)).toBe(true);
+    expect(box.classList.contains("um-sub-box--with-translate")).toBe(true);
+    expect(translateBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(OVERLAY_CSS).toContain(".um-translate-btn {\n  position: absolute;");
+    expect(OVERLAY_CSS).toContain(".um-sub-box:hover .um-translate-btn");
+
+    mockRect(box, { width: 640, height: 96, left: 200, top: 480 });
+
+    fireEvent.pointerDown(translateBtn, { button: 0 });
+    fireEvent.click(translateBtn);
+    fireEvent.doubleClick(translateBtn);
+
+    expect(onTranslateCue).toHaveBeenCalledTimes(1);
+    expect(onTranslateCue).toHaveBeenCalledWith({
+      left: 200,
+      top: 480,
+      width: 640,
+      height: 96,
+    });
+    expect(onUpdateLayout).not.toHaveBeenCalled();
+
+    // Active state reflects when the whole cue range is selected
+    rerender(
+      <SubtitleOverlay
+        cue={cue}
+        fontSizePx={24}
+        bottomPercent={10}
+        offsetXPercent={12}
+        maxWidthPercent={78}
+        bgOpacityPercent={70}
+        positionFrozen={false}
+        lookup={{
+          term: cue.contextSentence,
+          contextSentence: cue.contextSentence,
+          surroundingContext: cue.contextSentence,
+          translationContext: cue.contextSentence,
+          startTokenId: firstId,
+          endTokenId: lastId,
+          anchor: { left: 200, top: 480, width: 640, height: 96 },
+          mode: "full_line",
+          translationStatus: "ready",
+          translation: "перевод",
+          translationError: null,
+          lineTranslationStatus: "idle",
+          lineTranslation: "",
+          lineTranslationError: null,
+          unmumbleStatus: "ready",
+          unmumbleError: null,
+        }}
+        dragRange={null}
+        isDragging={false}
+        onTokenPointerDown={vi.fn()}
+        onDragFocusToken={vi.fn()}
+        onFinishDrag={vi.fn()}
+        onUpdateLayout={onUpdateLayout}
+        onTranslateCue={onTranslateCue}
+        onPreviousCue={vi.fn()}
+        onNextCue={vi.fn()}
+      />,
+    );
+
+    expect(translateBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(translateBtn.classList.contains("um-translate-btn--active")).toBe(true);
+    // Full-line mode keeps subtitle words clean without per-word selection blocks
+    expect(container.querySelectorAll(".um-word--selected")).toHaveLength(0);
+  });
+
+  it("omits the translate full line button for non-word cues", () => {
+    const cue = tokenizeSubtitleCue("♪ ♪");
+    const { queryByLabelText } = render(
+      <SubtitleOverlay
+        cue={cue}
+        fontSizePx={24}
+        bottomPercent={10}
+        offsetXPercent={0}
+        maxWidthPercent={78}
+        bgOpacityPercent={70}
+        lookup={null}
+        dragRange={null}
+        isDragging={false}
+        onTokenPointerDown={vi.fn()}
+        onDragFocusToken={vi.fn()}
+        onFinishDrag={vi.fn()}
+        onUpdateLayout={vi.fn()}
+        onTranslateCue={vi.fn()}
+      />,
+    );
+
+    expect(queryByLabelText("Translate full line")).toBeNull();
+  });
+
+  it("positions the translate button in solo mode when onNextCue is not provided", () => {
+    const cue = tokenizeSubtitleCue("Hello world.");
+    const { container, getByLabelText } = render(
+      <SubtitleOverlay
+        cue={cue}
+        fontSizePx={24}
+        bottomPercent={10}
+        offsetXPercent={0}
+        maxWidthPercent={78}
+        bgOpacityPercent={70}
+        lookup={null}
+        dragRange={null}
+        isDragging={false}
+        onTokenPointerDown={vi.fn()}
+        onDragFocusToken={vi.fn()}
+        onFinishDrag={vi.fn()}
+        onUpdateLayout={vi.fn()}
+        onTranslateCue={vi.fn()}
+      />,
+    );
+
+    const box = container.querySelector(".um-sub-box");
+    const translateBtn = getByLabelText("Translate full line");
+    expect(box?.classList.contains("um-sub-box--with-translate")).toBe(false);
+    expect(translateBtn.classList.contains("um-translate-btn--solo")).toBe(true);
+  });
 });

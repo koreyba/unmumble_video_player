@@ -192,4 +192,122 @@ describe("LookupPopover pronunciation button", () => {
 
     expect(queryByRole("button", { name: /Pronounce/i })).toBeNull();
   });
+
+  it("hides the Translate line button when the selected term already covers the full sentence modulo punctuation", () => {
+    const { queryByRole } = render(
+      <LookupPopover
+        lookup={makeLookup({
+          term: "You know, I've been thinking about time travel again",
+          contextSentence: "You know, I've been thinking about time travel again.",
+        })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(queryByRole("button", { name: "Translate line" })).toBeNull();
+  });
+
+  it("renders full-line mode with a compact heading and single auto-growing textarea without duplicate line box", () => {
+    const { spoken } = installSpeechMock();
+    const onChangeTranslation = vi.fn();
+
+    const { container, getByRole, getByLabelText } = render(
+      <LookupPopover
+        lookup={makeLookup({
+          term: "You know, I've been thinking about time travel again",
+          translation: "Знаешь, я снова задумывался о путешествиях во времени",
+          mode: "full_line",
+        })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={onChangeTranslation}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector(".um-popover--full-line")).not.toBeNull();
+    expect(container.querySelector(".um-term--compact")?.textContent).toBe(
+      "You know, I've been thinking about time travel again",
+    );
+    expect(container.querySelector("textarea.um-translation-input")).not.toBeNull();
+    expect(container.querySelector(".um-line-translation")).toBeNull();
+
+    fireEvent.change(getByLabelText("Editable translation"), {
+      target: { value: "Знаешь, я снова думаю о путешествиях во времени" },
+    });
+    expect(onChangeTranslation).toHaveBeenCalledWith(
+      "Знаешь, я снова думаю о путешествиях во времени",
+    );
+
+    fireEvent.click(
+      getByRole("button", {
+        name: "Pronounce You know, I've been thinking about time travel again",
+      }),
+    );
+    expect(spoken[0]?.text).toBe(
+      "You know, I've been thinking about time travel again",
+    );
+  });
+
+  it("blurs the translation textarea on Enter without adding a newline and uses compact heading for long manual selections", () => {
+    const { container, getByLabelText } = render(
+      <LookupPopover
+        lookup={makeLookup({
+          term: "a remarkably long manually selected phrase",
+          translation: "удивительно длинная выделенная фраза",
+          mode: "selection",
+        })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector(".um-term--compact")).not.toBeNull();
+    const textarea = getByLabelText("Editable translation") as HTMLTextAreaElement;
+    textarea.focus();
+    expect(document.activeElement).toBe(textarea);
+
+    const enterAllowed = fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+    expect(enterAllowed).toBe(false);
+    expect(document.activeElement).not.toBe(textarea);
+
+    textarea.focus();
+    const shiftEnterAllowed = fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(shiftEnterAllowed).toBe(true);
+  });
+
+  it("shows Retry on translation error in full-line mode and triggers onRetryTranslation", () => {
+    const onRetryTranslation = vi.fn();
+    const { getByText, getByRole } = render(
+      <LookupPopover
+        lookup={makeLookup({
+          mode: "full_line",
+          translationStatus: "error",
+          translation: "",
+          translationError: { code: "network", message: "Network timeout" },
+        })}
+        onClose={vi.fn()}
+        onRetryTranslation={onRetryTranslation}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(getByText("Network timeout")).toBeTruthy();
+    fireEvent.click(getByRole("button", { name: "Retry" }));
+    expect(onRetryTranslation).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { clampNumber } from "../../domain/media/time-format";
+import { normalizeLookupTerm } from "../../domain/subtitles/tokenize";
 import {
   BookPlusSaveIcon,
   SavedCheckIcon,
@@ -35,13 +36,23 @@ export function LookupPopover({
 }: LookupPopoverProps) {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const speechHandleRef = useRef<SpeechHandle | null>(null);
+  const translationTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const canSpeak = isSpeechSupported() && lookup.term.trim().length > 0;
+  const isFullLineMode = lookup.mode === "full_line";
+  const isCompactTerm = isFullLineMode || lookup.term.length > 36;
 
   useEffect(() => {
     if (canSpeak) {
       warmUpSpeechVoices();
     }
   }, [canSpeak]);
+
+  useEffect(() => {
+    const el = translationTextareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [lookup.translation, lookup.translationStatus]);
 
   useEffect(() => {
     return () => {
@@ -95,11 +106,13 @@ export function LookupPopover({
     ? "Save separately in Unmumble"
     : "Save to Unmumble";
   const isWholeLineSelected =
-    lookup.term.trim().toLowerCase() === lookup.contextSentence.trim().toLowerCase();
+    isFullLineMode ||
+    normalizeLookupTerm(lookup.term).toLowerCase() ===
+      normalizeLookupTerm(lookup.contextSentence).toLowerCase();
 
   return (
     <aside
-      className="um-popover"
+      className={`um-popover${isFullLineMode ? " um-popover--full-line" : ""}`}
       role="dialog"
       aria-label="Translation and Unmumble vocabulary"
       style={{ left: `${clampedX}px`, top: `${clampedY}px` }}
@@ -107,7 +120,9 @@ export function LookupPopover({
       <div className="um-popover-head">
         <div className="um-term-wrap">
           <div className="um-term-row">
-            <h2 className="um-term">{lookup.term}</h2>
+            <h2 className={`um-term${isCompactTerm ? " um-term--compact" : ""}`}>
+              {lookup.term}
+            </h2>
             {canSpeak ? (
               <button
                 type="button"
@@ -160,13 +175,20 @@ export function LookupPopover({
       ) : null}
 
       {lookup.translationStatus === "ready" || lookup.translation.length > 0 ? (
-        <input
-          type="text"
+        <textarea
+          ref={translationTextareaRef}
+          rows={1}
           className="um-translation-input"
           aria-label="Editable translation"
           readOnly={lookup.unmumbleStatus === "saving"}
           value={lookup.translation}
           onChange={(event) => onChangeTranslation(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
           placeholder="Translation"
         />
       ) : null}
