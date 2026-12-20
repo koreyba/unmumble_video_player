@@ -7,6 +7,8 @@
   "scripts": {
     "build": "tsc --noEmit && node scripts/build-extension.mjs",
     "package": "npm run build && node scripts/package-extension.mjs",
+    "publish:cws": "npm run package && node scripts/publish-cws.mjs",
+    "cws:status": "node scripts/publish-cws.mjs --status",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",

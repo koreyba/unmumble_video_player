@@ -1,0 +1,98 @@
+name: Publish to Chrome Web Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git tag or branch to publish (leave empty to use the selected branch/tag)"
+        required: false
+        type: string
+        default: ""
+      mode:
+        description: "Action to perform on Chrome Web Store"
+        required: true
+        type: choice
+        default: publish
+        options:
+          - publish
+          - staged
+          - upload-only
+          - status-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-chrome-web-store
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish Extension (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify CWS credentials secret
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$CWS_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Missing repository secret CWS_SERVICE_ACCOUNT_JSON. Add your Google Cloud Service Account JSON key in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        if: ${{ inputs.mode != 'status-only' }}
+        run: npm ci
+
+      - name: Lint
+        if: ${{ inputs.mode != 'status-only' }}
+        run: npm run lint
+
+      - name: Typecheck
+        if: ${{ inputs.mode != 'status-only' }}
+        run: npm run typecheck
+
+      - name: Test
+        if: ${{ inputs.mode != 'status-only' }}
+        run: npm test
+
+      - name: Package extension
+        if: ${{ inputs.mode != 'status-only' }}
+        run: npm run package
+
+      - name: Upload & submit to Chrome Web Store
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          PUBLISH_MODE: ${{ inputs.mode }}
+        run: |
+          case "$PUBLISH_MODE" in
+            publish)
+              node scripts/publish-cws.mjs --publish-type DEFAULT_PUBLISH
+              ;;
+            staged)
+              node scripts/publish-cws.mjs --publish-type STAGED_PUBLISH
+              ;;
+            upload-only)
+              node scripts/publish-cws.mjs --upload-only
+              ;;
+            status-only)
+              node scripts/publish-cws.mjs --status
+              ;;
+            *)
+              echo "::error::Unsupported publish mode: $PUBLISH_MODE"
+              exit 1
+              ;;
+          esac

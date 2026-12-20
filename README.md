@@ -37,13 +37,32 @@ Saving includes the current subtitle sentence. If you click Save while the trans
    - Optionally click **Custom key** in the popup to override translation with your own DeepL API key.
    - Optionally disable specific websites via the **This site** toggle (and restore all anytime via **Enable all**).
 
-## Package for Chrome Web Store
+## Package & Publish to Chrome Web Store
 
 ```bash
 npm run package
 ```
 
 Creates a clean `unmumble-subtitles-v<version>.zip` from `dist/`. See [CHROMEWEBSTORE.md](./CHROMEWEBSTORE.md) for the full store listing, permission justifications, privacy disclosure, and publishing checklist.
+
+### Automated Upload & Review Submission (Chrome Web Store API v2)
+
+Publishing uses a Google Cloud Service Account linked in the Chrome Web Store Developer Dashboard (`Account` → Service account email):
+
+- **From GitHub Actions (manual button):** Go to **Actions → Publish to Chrome Web Store → Run workflow**, choose a mode (`publish`, `staged`, `upload-only`, or `status-only`), and run it. Requires the repository secret `CWS_SERVICE_ACCOUNT_JSON`.
+- **Locally:**
+  ```bash
+  # Check current review/publication status
+  CWS_SERVICE_ACCOUNT_PATH=./path/to/key.json npm run cws:status
+
+  # Build, zip, upload, and submit for review (DEFAULT_PUBLISH)
+  CWS_SERVICE_ACCOUNT_PATH=./path/to/key.json npm run publish:cws
+
+  # Upload draft only or stage after approval
+  CWS_SERVICE_ACCOUNT_PATH=./path/to/key.json node scripts/publish-cws.mjs --upload-only
+  CWS_SERVICE_ACCOUNT_PATH=./path/to/key.json node scripts/publish-cws.mjs --publish-type STAGED_PUBLISH
+  ```
+  You can also put `CWS_SERVICE_ACCOUNT_PATH=...` into `.env.local` (gitignored).
 
 ## Development & Tests
 
