@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OVERLAY_CSS } from "../overlay-styles";
 import type { ActiveLookupState } from "../use-content-overlay";
 import { LookupPopover } from "./LookupPopover";
 
@@ -309,5 +310,65 @@ describe("LookupPopover pronunciation button", () => {
     expect(getByText("Network timeout")).toBeTruthy();
     fireEvent.click(getByRole("button", { name: "Retry" }));
     expect(onRetryTranslation).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a layered custom orange underline bar in full-line and line-translation modes only when a highlight range is present", () => {
+    const { container, rerender } = render(
+      <LookupPopover
+        lookup={makeLookup({
+          mode: "full_line",
+          term: "I told him we should bail right now.",
+          translation: "Я сказал ему, что нам нужно свалить прямо сейчас.",
+          translationHighlight: [{ start: 28, end: 49 }],
+        })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector(".um-translation-field")).not.toBeNull();
+    expect(container.querySelector(".um-translation-backdrop .um-context-match")?.textContent).toBe(
+      "свалить прямо сейчас.",
+    );
+    expect(container.querySelector("textarea.um-translation-input--layered")).not.toBeNull();
+
+    // Styled with custom gradient bar (not plain text-decoration: underline)
+    const matchRule = OVERLAY_CSS.match(/\.um-context-match\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(matchRule).toContain("background-image:");
+    expect(matchRule).toContain("box-decoration-break: clone;");
+    expect(matchRule).not.toContain("text-decoration: underline");
+
+    // Word mode line translation also supports multiple highlight ranges (e.g. reordered DeepL XML spans)
+    rerender(
+      <LookupPopover
+        lookup={makeLookup({
+          mode: "selection",
+          translationHighlight: null,
+          lineTranslationStatus: "ready",
+          lineTranslation: "Мы завтра уйдём.",
+          lineTranslationHighlight: [
+            { start: 0, end: 2 },
+            { start: 10, end: 16 },
+          ],
+        })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onSaveToUnmumble={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector(".um-translation-field")).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll(".um-line-translation .um-context-match")).map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(["Мы", "уйдём."]);
   });
 });

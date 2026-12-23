@@ -1,3 +1,4 @@
+import type { TextHighlightRange } from "../domain/translation/segment-alignment";
 import type {
   ExtensionRequest,
   ExtensionResponse,
@@ -46,8 +47,14 @@ async function sendMessage<T>(request: ExtensionRequest): Promise<ExtensionRespo
 export async function requestTranslation(
   text: string,
   context: string,
+  options?: { readonly highlightSpan?: TextHighlightRange },
 ): Promise<TranslateResponse> {
-  return sendMessage({ type: "TRANSLATE_TEXT", text, context });
+  return sendMessage({
+    type: "TRANSLATE_TEXT",
+    text,
+    context,
+    ...(options?.highlightSpan ? { highlightSpan: options.highlightSpan } : {}),
+  });
 }
 
 export async function requestUnmumbleLookup(

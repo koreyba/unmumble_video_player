@@ -52,18 +52,21 @@ export async function routeExtensionMessage(
         }
 
         const targetLanguage = request.targetLanguage ?? preferences.targetLanguage;
-        const translation = customApiKey
-          ? await deps.deepl.translate({
-              apiKey: customApiKey,
-              text: request.text,
-              context: request.context,
-              targetLanguage,
-            })
-          : await deps.unmumble.translate({
-              text: request.text,
-              context: request.context,
-              targetLanguage,
-            });
+        if (customApiKey) {
+          const result = await deps.deepl.translateWithHighlight({
+            apiKey: customApiKey,
+            text: request.text,
+            context: request.context,
+            targetLanguage,
+            highlightSpan: request.highlightSpan,
+          });
+          return { ok: true, data: result };
+        }
+        const translation = await deps.unmumble.translate({
+          text: request.text,
+          context: request.context,
+          targetLanguage,
+        });
         return { ok: true, data: { translation } };
       }
 

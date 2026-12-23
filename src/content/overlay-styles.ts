@@ -602,6 +602,74 @@ export const OVERLAY_CSS = `
   color: var(--um-quiet);
 }
 
+.um-translation-field {
+  display: grid;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--um-hairline);
+  background: var(--um-wash);
+  transition: border-color 140ms var(--um-ease), background 140ms var(--um-ease);
+}
+
+.um-translation-field:focus-within {
+  border-color: var(--um-accent-ink);
+  background: rgba(247, 245, 242, 0.09);
+}
+
+.um-translation-backdrop,
+.um-translation-input--layered {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  margin: 0;
+  padding: 8px 11px 10px;
+  border: 0;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.56;
+  letter-spacing: -0.01em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  box-sizing: border-box;
+}
+
+.um-translation-backdrop {
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+
+.um-translation-input--layered {
+  height: 100%;
+  background: transparent;
+  field-sizing: fixed;
+}
+
+.um-translation-input--layered:focus {
+  border-color: transparent;
+  background: transparent;
+}
+
+.um-context-match {
+  color: inherit;
+  background-color: transparent;
+  background-image:
+    linear-gradient(90deg, rgba(255, 136, 118, 0.95), rgba(255, 158, 102, 0.95)),
+    linear-gradient(to top, rgba(255, 136, 118, 0.14), rgba(255, 136, 118, 0.03));
+  background-repeat: no-repeat;
+  background-position: 0 100%, 0 0;
+  background-size: 100% 2.5px, 100% 100%;
+  border-radius: 3px 3px 2px 2px;
+  padding-bottom: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .um-popover--full-line {
   width: min(368px, calc(100vw - 24px));
 }
@@ -637,11 +705,11 @@ export const OVERLAY_CSS = `
 
 .um-line-translation {
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px 10px 10px;
   border-radius: 10px;
   background: var(--um-wash);
   font-size: 12.5px;
-  line-height: 1.48;
+  line-height: 1.58;
   color: var(--um-ink);
   user-select: text;
 }
