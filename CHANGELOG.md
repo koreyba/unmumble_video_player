@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/koreyba/unmumble_video_player/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* **subtitles:** unify full-line contextual translation and highlight on-screen fragment ([#10](https://github.com/koreyba/unmumble_video_player/issues/10)) ([a666654](https://github.com/koreyba/unmumble_video_player/commit/a666654f8834144575bbb97fa831dbf90c547e1f))
+
 ## [0.3.0](https://github.com/koreyba/unmumble_video_player/compare/v0.2.0...v0.3.0) (2026-12-20)
 
 
