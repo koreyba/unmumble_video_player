@@ -84,6 +84,46 @@ describe("DeepLClient", () => {
       }),
     ).rejects.toMatchObject({ code: "unauthorized" } satisfies Partial<DeepLClientError>);
   });
+
+  it("uses DeepL XML tag handling to return exact highlight ranges for stitched sentences", async () => {
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({
+        translations: [
+          { text: "Я сказал ему, что нам нужно <um>свалить прямо сейчас.</um>" },
+        ],
+      }),
+    );
+    const client = new DeepLClient(mockFetch);
+
+    const result = await client.translateWithHighlight({
+      apiKey: "test-key:fx",
+      text: "I told him we should bail right now.",
+      context: "I told him we should bail right now. He didn't listen.",
+      targetLanguage: "RU",
+      highlightSpan: { start: 21, end: 36 },
+    });
+
+    expect(result).toEqual({
+      translation: "Я сказал ему, что нам нужно свалить прямо сейчас.",
+      highlightRanges: [{ start: 28, end: 49 }],
+    });
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://api-free.deepl.com/v2/translate",
+      expect.objectContaining({
+        body: JSON.stringify({
+          text: ["I told him we should <um>bail right now.</um>"],
+          source_lang: "EN",
+          target_lang: "RU",
+          model_type: "prefer_quality_optimized",
+          tag_handling: "xml",
+          tag_handling_version: "v2",
+          outline_detection: false,
+          non_splitting_tags: ["um"],
+          context: "I told him we should bail right now. He didn't listen.",
+        }),
+      }),
+    );
+  });
 });
 
 describe("UnmumbleClient", () => {

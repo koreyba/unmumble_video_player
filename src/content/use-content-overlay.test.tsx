@@ -309,20 +309,24 @@ describe("ContentApp phrase navigation stability", () => {
     ).toBeTruthy();
     // Single auto-growing textarea with compact heading and no duplicated second line box
     expect(container.querySelector(".um-term--compact")?.textContent).toBe(
-      "You know, I've been thinking about time travel again",
+      "You know, I've been thinking about time travel again.",
     );
     expect(container.querySelector("textarea.um-translation-input")).not.toBeNull();
+    expect(container.querySelector(".um-translation-backdrop")).toBeNull();
+    expect(container.querySelector(".um-context-match")).toBeNull();
     expect(container.querySelector(".um-line-translation")).toBeNull();
     expect(queryByText("Translate line")).toBeNull();
 
     // Subtitle words remain clean without per-word highlight blocks
     expect(container.querySelectorAll(".um-word--selected")).toHaveLength(0);
 
+    // Complete cue with no extra context stitched -> single request using full sentence
     expect(send).toHaveBeenCalledWith({
       type: "TRANSLATE_TEXT",
-      text: "You know, I've been thinking about time travel again",
+      text: "You know, I've been thinking about time travel again.",
       context: "You know, I've been thinking about time travel again.",
     });
+    expect(send.mock.calls.filter(([msg]) => msg.type === "TRANSLATE_TEXT")).toHaveLength(1);
 
     // Clicking the translate button again dismisses the popover and resumes playback
     await act(async () => {
@@ -414,11 +418,261 @@ describe("ContentApp phrase navigation stability", () => {
     });
     expect(send).toHaveBeenCalledWith({
       type: "UNMUMBLE_SAVE_PHRASE",
-      text: "Quantum photon crosses the slit",
+      text: "Quantum photon crosses the slit.",
       translation: "Квантовый фотон проходит через щель",
       context: "Quantum photon crosses the slit.",
     });
     expect(getByLabelText("Saved to Unmumble")).toBeTruthy();
+  });
+
+  it("unifies hover full-line button with word-popover Translate line, uses joint partition alignment when backend returns no XML ranges, and shares cache", async () => {
+    installChromeMock();
+    const send = vi.fn(async (msg: ExtensionRequest) => {
+      if (msg.type === "UNMUMBLE_STATUS") {
+        return { ok: true, data: { user: { id: "u1", email: "u@e.com", name: "Denys" } } };
+      }
+      if (msg.type === "TRANSLATE_TEXT") {
+        if (msg.text === "bail") {
+          return { ok: true, data: { translation: "свалить" } };
+        }
+        if (msg.text === "I told him we should bail right now.") {
+          return {
+            ok: true,
+            data: { translation: "Я сказал ему, что нам нужно свалить прямо сейчас." },
+          };
+        }
+        if (msg.text === "I told him we should") {
+          return { ok: true, data: { translation: "Я сказал ему, что нам стоит" } };
+        }
+        if (msg.text === "bail right now.") {
+          return { ok: true, data: { translation: "свалить прямо сейчас." } };
+        }
+      }
+      if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
+        return { ok: true, data: { match: "none" } };
+      }
+      if (msg.type === "UNMUMBLE_SAVE_PHRASE") {
+        return { ok: true, data: { status: "added" } };
+      }
+      return { ok: true, data: {} };
+    });
+    chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
+
+    const video = document.createElement("video");
+    const cues: ContextCueItem[] = [
+      { startTime: 10, endTime: 12, text: "I told him we should" },
+      { startTime: 12.2, endTime: 14.5, text: "bail right now." },
+      { startTime: 15.0, endTime: 17.5, text: "He didn't listen." },
+    ];
+    const bridge = {
+      getVideo: () => video,
+      getOrderedCues: () => cues,
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: "bail right now.",
+          surroundingContext: "I told him we should bail right now. He didn't listen.",
+          startTime: 12.2,
+          contextWindow: { cues, activeStartIndex: 1, activeEndIndex: 1 },
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container, getByLabelText, getByText } = render(
+      <ContentApp bridge={bridge} />,
+    );
+    await act(async () => {});
+
+    // 1. Word popover -> Translate line fetches full stitched sentence with highlightSpan,
+    //    then jointly aligns non-overlapping prefix + active pieces when XML ranges are absent.
+    const word = container.querySelector<HTMLElement>("[data-token-id]");
+    if (!word) throw new Error("Expected word token");
+    fireEvent.pointerDown(word, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(word, { button: 0, pointerId: 1 });
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(getByText("Translate line"));
+    });
+
+    const lineBox = container.querySelector(".um-line-translation");
+    expect(lineBox?.textContent).toBe(
+      "Я сказал ему, что нам нужно свалить прямо сейчас.",
+    );
+    expect(lineBox?.querySelector(".um-context-match")?.textContent).toBe(
+      "свалить прямо сейчас.",
+    );
+
+    const translateCallsAfterWord = send.mock.calls
+      .filter(([msg]) => msg.type === "TRANSLATE_TEXT")
+      .map(([msg]) => msg);
+    expect(translateCallsAfterWord).toEqual([
+      {
+        type: "TRANSLATE_TEXT",
+        text: "bail",
+        context: "I told him we should bail right now.",
+      },
+      {
+        type: "TRANSLATE_TEXT",
+        text: "I told him we should bail right now.",
+        context: "I told him we should bail right now. He didn't listen.",
+        highlightSpan: { start: 21, end: 36 },
+      },
+      {
+        type: "TRANSLATE_TEXT",
+        text: "I told him we should",
+        context: "bail right now.",
+      },
+      {
+        type: "TRANSLATE_TEXT",
+        text: "bail right now.",
+        context: "I told him we should",
+      },
+    ]);
+
+    // 2. Hover translate button reuses the exact same cached sentence + highlight (0 new requests)
+    await act(async () => {
+      fireEvent.click(getByLabelText("Translate full line"));
+    });
+    expect(
+      send.mock.calls.filter(([msg]) => msg.type === "TRANSLATE_TEXT"),
+    ).toHaveLength(4);
+    expect(container.querySelector(".um-term--compact")?.textContent).toBe(
+      "I told him we should bail right now.",
+    );
+    expect(
+      container.querySelector(".um-translation-backdrop .um-context-match")?.textContent,
+    ).toBe("свалить прямо сейчас.");
+
+    // 3. Editing the translation clears the stale highlight immediately
+    fireEvent.change(getByLabelText("Editable translation"), {
+      target: { value: "Я сказал ему, что пора валить." },
+    });
+    expect(container.querySelector(".um-translation-backdrop")).toBeNull();
+    expect(container.querySelector(".um-context-match")).toBeNull();
+
+    // 4. Save sends the full stitched sentence matching the translation
+    await act(async () => {
+      fireEvent.click(getByLabelText("Save to Unmumble"));
+    });
+    expect(send).toHaveBeenCalledWith({
+      type: "UNMUMBLE_SAVE_PHRASE",
+      text: "I told him we should bail right now.",
+      translation: "Я сказал ему, что пора валить.",
+      context: "I told him we should bail right now.",
+    });
+  });
+
+  it("uses exact highlightRanges returned by DeepL XML tagging in a single request", async () => {
+    installChromeMock();
+    const send = vi.fn(async (msg: ExtensionRequest) => {
+      if (msg.type === "UNMUMBLE_STATUS") {
+        return { ok: true, data: { user: { id: "u1", email: "u@e.com", name: "Denys" } } };
+      }
+      if (msg.type === "TRANSLATE_TEXT") {
+        return {
+          ok: true,
+          data: {
+            translation: "Зачем ты вообще сюда сегодня пришёл?",
+            highlightRanges: [{ start: 16, end: 36 }],
+          },
+        };
+      }
+      if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
+        return { ok: true, data: { match: "none" } };
+      }
+      return { ok: true, data: {} };
+    });
+    chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
+
+    const video = document.createElement("video");
+    const cues: ContextCueItem[] = [
+      { startTime: 10, endTime: 12, text: "Why did you even" },
+      { startTime: 12.1, endTime: 14.5, text: "come here today?" },
+    ];
+    const bridge = {
+      getVideo: () => video,
+      getOrderedCues: () => cues,
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: "come here today?",
+          surroundingContext: "Why did you even come here today?",
+          startTime: 12.1,
+          contextWindow: { cues, activeStartIndex: 1, activeEndIndex: 1 },
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container, getByLabelText } = render(<ContentApp bridge={bridge} />);
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(getByLabelText("Translate full line"));
+    });
+
+    expect(
+      send.mock.calls.filter(([msg]) => msg.type === "TRANSLATE_TEXT"),
+    ).toHaveLength(1);
+    expect(
+      container.querySelector(".um-translation-backdrop .um-context-match")?.textContent,
+    ).toBe("сюда сегодня пришёл?");
+  });
+
+  it("still displays the full contextual translation without underline when segment lookup fails", async () => {
+    installChromeMock();
+    const send = vi.fn(async (msg: ExtensionRequest) => {
+      if (msg.type === "UNMUMBLE_STATUS") {
+        return { ok: true, data: { user: { id: "u1", email: "u@e.com", name: "Denys" } } };
+      }
+      if (msg.type === "TRANSLATE_TEXT") {
+        if (msg.text === "I told him we should bail right now.") {
+          return {
+            ok: true,
+            data: { translation: "Я сказал ему, что нам нужно свалить прямо сейчас." },
+          };
+        }
+        return { ok: false, error: { code: "network", message: "Transient glitch" } };
+      }
+      if (msg.type === "UNMUMBLE_LOOKUP_PHRASE") {
+        return { ok: true, data: { match: "none" } };
+      }
+      return { ok: true, data: {} };
+    });
+    chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
+
+    const video = document.createElement("video");
+    const cues: ContextCueItem[] = [
+      { startTime: 10, endTime: 12, text: "I told him we should" },
+      { startTime: 12.2, endTime: 14.5, text: "bail right now." },
+    ];
+    const bridge = {
+      getVideo: () => video,
+      getOrderedCues: () => cues,
+      subscribe: (listener: CueListener) => {
+        listener({
+          text: "bail right now.",
+          surroundingContext: "I told him we should bail right now.",
+          startTime: 12.2,
+          contextWindow: { cues, activeStartIndex: 1, activeEndIndex: 1 },
+        });
+        return () => undefined;
+      },
+    } as unknown as VideoSubtitleBridge;
+
+    const { container, getByLabelText, getByDisplayValue } = render(
+      <ContentApp bridge={bridge} />,
+    );
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(getByLabelText("Translate full line"));
+    });
+    expect(
+      getByDisplayValue("Я сказал ему, что нам нужно свалить прямо сейчас."),
+    ).toBeTruthy();
+    expect(container.querySelector(".um-translation-backdrop")).toBeNull();
+    expect(container.querySelector(".um-context-match")).toBeNull();
   });
 });
 

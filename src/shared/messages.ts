@@ -2,6 +2,7 @@ import type {
   PlayerPreferences,
   TargetLanguageCode,
 } from "../domain/settings/preferences";
+import type { TextHighlightRange } from "../domain/translation/segment-alignment";
 import type {
   SaveVocabularyResult,
   UnmumbleUser,
@@ -26,6 +27,7 @@ export type ExtensionRequest =
       readonly text: string;
       readonly context: string;
       readonly targetLanguage?: TargetLanguageCode;
+      readonly highlightSpan?: TextHighlightRange;
     }
   | {
       readonly type: "UNMUMBLE_STATUS";
@@ -69,7 +71,10 @@ export type ExtensionResponse<T> =
   | { readonly ok: true; readonly data: T }
   | { readonly ok: false; readonly error: ExtensionErrorPayload };
 
-export type TranslateResponse = ExtensionResponse<{ readonly translation: string }>;
+export type TranslateResponse = ExtensionResponse<{
+  readonly translation: string;
+  readonly highlightRanges?: readonly TextHighlightRange[];
+}>;
 export type UnmumbleStatusResponse = ExtensionResponse<{ readonly user: UnmumbleUser | null }>;
 export type UnmumbleLookupResponse = ExtensionResponse<{
   readonly match: VocabularySearchMatch;

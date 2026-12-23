@@ -3,6 +3,11 @@ import {
   normalizeTranslationContext,
   resolveDeepLBaseUrl,
 } from "../domain/translation/deepl-routing";
+import type { TextHighlightRange } from "../domain/translation/segment-alignment";
+import {
+  parseXmlHighlightedTranslation,
+  wrapSpanWithXmlTag,
+} from "../domain/translation/xml-span";
 import type { ExtensionErrorCode } from "../shared/messages";
 
 const DEEPL_TIMEOUT_MS = 8_000;
@@ -29,6 +34,12 @@ export interface TranslateWithKeyParams {
   readonly text: string;
   readonly context: string;
   readonly targetLanguage: TargetLanguageCode;
+  readonly highlightSpan?: TextHighlightRange;
+}
+
+export interface DeepLTranslationResult {
+  readonly translation: string;
+  readonly highlightRanges?: readonly TextHighlightRange[];
 }
 
 export class DeepLClient {
@@ -39,6 +50,16 @@ export class DeepLClient {
   }
 
   async translate(params: TranslateWithKeyParams): Promise<string> {
+    const result = await this.translateWithHighlight({
+      ...params,
+      highlightSpan: undefined,
+    });
+    return result.translation;
+  }
+
+  async translateWithHighlight(
+    params: TranslateWithKeyParams,
+  ): Promise<DeepLTranslationResult> {
     const apiKey = params.apiKey.trim();
     if (!apiKey) {
       throw new DeepLClientError(
@@ -52,6 +73,9 @@ export class DeepLClient {
       throw new DeepLClientError("validation", "Select a word or phrase to translate.");
     }
 
+    const xmlText = params.highlightSpan
+      ? wrapSpanWithXmlTag(cleanText, params.highlightSpan)
+      : null;
     const cleanContext = normalizeTranslationContext(cleanText, params.context);
     const url = `${resolveDeepLBaseUrl(apiKey)}/v2/translate`;
 
@@ -67,10 +91,18 @@ export class DeepLClient {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          text: [cleanText],
+          text: [xmlText ?? cleanText],
           source_lang: "EN",
           target_lang: params.targetLanguage,
           model_type: "prefer_quality_optimized",
+          ...(xmlText
+            ? {
+                tag_handling: "xml",
+                tag_handling_version: "v2",
+                outline_detection: false,
+                non_splitting_tags: ["um"],
+              }
+            : {}),
           ...(cleanContext ? { context: cleanContext } : {}),
         }),
         signal: controller.signal,
@@ -114,6 +146,16 @@ export class DeepLClient {
       throw new DeepLClientError("upstream", "DeepL returned an empty translation.");
     }
 
-    return firstText.trim();
+    if (xmlText) {
+      const parsed = parseXmlHighlightedTranslation(firstText);
+      if (!parsed.text) {
+        throw new DeepLClientError("upstream", "DeepL returned an empty translation.");
+      }
+      return parsed.hadTags
+        ? { translation: parsed.text, highlightRanges: parsed.highlightRanges }
+        : { translation: parsed.text };
+    }
+
+    return { translation: firstText.trim() };
   }
 }

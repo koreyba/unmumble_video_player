@@ -27,6 +27,12 @@ import {
 import { parseSubtitleFile } from "../domain/subtitles/vtt-parser";
 import { LruTranslationCache } from "../domain/translation/cache";
 import { buildTranslationCacheKey } from "../domain/translation/deepl-routing";
+import {
+  findTranslatedHighlightRange,
+  resolveOnScreenSegment,
+  type TextHighlightRange,
+} from "../domain/translation/segment-alignment";
+import { normalizeHighlightRanges } from "../domain/translation/xml-span";
 import type { VocabularySearchMatch } from "../ports/vocabulary-provider";
 import type { ExtensionErrorPayload } from "../shared/messages";
 import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
@@ -55,18 +61,43 @@ export interface ActiveLookupState {
   readonly contextSentence: string;
   readonly surroundingContext: string;
   readonly translationContext: string;
+  readonly activeCueText?: string;
   readonly startTokenId: number;
   readonly endTokenId: number;
   readonly anchor: SelectionAnchor;
   readonly mode?: "selection" | "full_line";
   readonly translationStatus: "loading" | "ready" | "error";
   readonly translation: string;
+  readonly translationHighlight?: readonly TextHighlightRange[] | null;
   readonly translationError: ExtensionErrorPayload | null;
   readonly lineTranslationStatus: "idle" | "loading" | "ready" | "error";
   readonly lineTranslation: string;
+  readonly lineTranslationHighlight?: readonly TextHighlightRange[] | null;
   readonly lineTranslationError: string | null;
   readonly unmumbleStatus: "checking" | "signed_out" | "ready" | "partial" | "saving" | "saved" | "error";
   readonly unmumbleError: string | null;
+}
+
+type FullLineTranslationOutcome =
+  | {
+      readonly ok: true;
+      readonly translation: string;
+      readonly highlight: readonly TextHighlightRange[] | null;
+    }
+  | { readonly ok: false; readonly error: ExtensionErrorPayload }
+  | null;
+
+function resolveCueContext(
+  cue: TokenizedSubtitleCue,
+  liveCue: LiveSubtitleCue | null,
+  selectedText: string,
+): { readonly contextSentence: string; readonly surroundingContext: string } {
+  const surroundingContext = liveCue?.surroundingContext || cue.contextSentence;
+  const contextSentence =
+    (liveCue?.contextWindow
+      ? buildSentenceContext(liveCue.contextWindow, { selectedText })
+      : extractSentenceFromText(cue.rawText, selectedText)) || cue.contextSentence;
+  return { contextSentence, surroundingContext };
 }
 
 interface CheckedTranslation {
@@ -142,6 +173,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   const [dragFocusId, setDragFocusId] = useState<number | null>(null);
 
   const cacheRef = useRef(new LruTranslationCache(200));
+  const highlightCacheRef = useRef(new Map<string, readonly TextHighlightRange[]>());
   const lookupSeqRef = useRef(0);
   const checkRef = useRef<PendingCheck | null>(null);
   const didAutoPauseRef = useRef(false);
@@ -200,6 +232,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       if (nextId !== accountId) {
         clearSelection();
         cacheRef.current.clear();
+        highlightCacheRef.current.clear();
         didAutoPauseRef.current = false;
         accountId = nextId;
       }
@@ -237,6 +270,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       }
       if (changes[STORAGE_KEYS.DEEPL_API_KEY]) {
         cacheRef.current.clear();
+        highlightCacheRef.current.clear();
       }
     };
 
@@ -317,41 +351,222 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     }
   }, [video]);
 
+  const fetchCachedTranslation = useCallback(
+    async (
+      text: string,
+      context: string,
+    ): Promise<
+      | { readonly ok: true; readonly translation: string }
+      | { readonly ok: false; readonly error: ExtensionErrorPayload }
+    > => {
+      const targetLang = preferencesRef.current.targetLanguage;
+      const cacheKey = buildTranslationCacheKey(text, context, targetLang);
+      const cached = cacheRef.current.get(cacheKey);
+      if (cached) {
+        return { ok: true, translation: cached };
+      }
+
+      const result = await requestTranslation(text, context);
+      if (!result.ok || !result.data.translation.trim()) {
+        return {
+          ok: false,
+          error: result.ok
+            ? { code: "upstream", message: "Translation returned empty text." }
+            : result.error,
+        };
+      }
+
+      const translation = result.data.translation.trim();
+      cacheRef.current.set(cacheKey, translation);
+      return { ok: true, translation };
+    },
+    [],
+  );
+
+  // Single unified contextual full-line translator shared by the subtitle hover
+  // button and the popover's "Translate line" link. When neighbor cues were
+  // stitched into `contextSentence`, it requests XML-tagged DeepL spans first
+  // (1 exact call on custom DeepL keys) and otherwise falls back to joint
+  // partition alignment over the stitched prefix / active / suffix pieces.
+  const translateSentenceWithContext = useCallback(
+    async (params: {
+      readonly contextSentence: string;
+      readonly surroundingContext: string;
+      readonly activeCueText: string;
+      readonly isCurrent: () => boolean;
+    }): Promise<FullLineTranslationOutcome> => {
+      const segment = resolveOnScreenSegment(
+        params.contextSentence,
+        params.activeCueText,
+      );
+
+      if (!segment.hasAddedContext) {
+        const fullResult = await fetchCachedTranslation(
+          params.contextSentence,
+          params.surroundingContext,
+        );
+        if (!params.isCurrent()) return null;
+        if (!fullResult.ok) return fullResult;
+        return { ok: true, translation: fullResult.translation, highlight: null };
+      }
+
+      const targetLang = preferencesRef.current.targetLanguage;
+      const fullCacheKey = buildTranslationCacheKey(
+        params.contextSentence,
+        params.surroundingContext,
+        targetLang,
+      );
+      const highlightCacheKey = `${fullCacheKey}::${segment.span.start}:${segment.span.end}`;
+      const cachedFull = cacheRef.current.get(fullCacheKey);
+      const cachedHighlight = highlightCacheRef.current.get(highlightCacheKey);
+
+      if (cachedFull && cachedHighlight !== undefined) {
+        return {
+          ok: true,
+          translation: cachedFull,
+          highlight: cachedHighlight.length > 0 ? cachedHighlight : null,
+        };
+      }
+
+      let fullTranslation = cachedFull ?? "";
+      let xmlHighlightRanges: readonly TextHighlightRange[] | undefined;
+
+      if (!fullTranslation) {
+        const res = await requestTranslation(
+          params.contextSentence,
+          params.surroundingContext,
+          { highlightSpan: segment.span },
+        );
+        if (!params.isCurrent()) return null;
+        if (!res.ok || !res.data.translation.trim()) {
+          return {
+            ok: false,
+            error: res.ok
+              ? { code: "upstream", message: "Translation returned empty text." }
+              : res.error,
+          };
+        }
+        fullTranslation = res.data.translation.trim();
+        cacheRef.current.set(fullCacheKey, fullTranslation);
+        xmlHighlightRanges = res.data.highlightRanges;
+      }
+
+      if (xmlHighlightRanges !== undefined) {
+        const normalized = normalizeHighlightRanges(fullTranslation, xmlHighlightRanges);
+        highlightCacheRef.current.set(highlightCacheKey, normalized);
+        return {
+          ok: true,
+          translation: fullTranslation,
+          highlight: normalized.length > 0 ? normalized : null,
+        };
+      }
+
+      // Fallback for backends without XML tag preservation (e.g. default /api/translate):
+      // translate stitched neighbor pieces + active fragment with non-overlapping context
+      // and jointly partition `fullTranslation`.
+      const prefixContext = [segment.segment, segment.suffix].filter(Boolean).join(" ");
+      const activeContext =
+        segment.prefix && segment.suffix
+          ? `${segment.prefix} ... ${segment.suffix}`
+          : segment.prefix || segment.suffix;
+      const suffixContext = [segment.prefix, segment.segment].filter(Boolean).join(" ");
+
+      const [prefixRes, activeRes, suffixRes] = await Promise.all([
+        segment.prefix
+          ? fetchCachedTranslation(segment.prefix, prefixContext).catch(() => null)
+          : Promise.resolve(null),
+        fetchCachedTranslation(segment.segment, activeContext).catch(() => null),
+        segment.suffix
+          ? fetchCachedTranslation(segment.suffix, suffixContext).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (!params.isCurrent()) return null;
+
+      const aligned = findTranslatedHighlightRange(
+        fullTranslation,
+        {
+          prefixTranslation: prefixRes && prefixRes.ok ? prefixRes.translation : null,
+          activeTranslation: activeRes && activeRes.ok ? activeRes.translation : null,
+          suffixTranslation: suffixRes && suffixRes.ok ? suffixRes.translation : null,
+        },
+        { startRatio: segment.startRatio, endRatio: segment.endRatio },
+      );
+
+      const normalized = normalizeHighlightRanges(
+        fullTranslation,
+        aligned ? [aligned] : [],
+      );
+      highlightCacheRef.current.set(highlightCacheKey, normalized);
+
+      return {
+        ok: true,
+        translation: fullTranslation,
+        highlight: normalized.length > 0 ? normalized : null,
+      };
+    },
+    [fetchCachedTranslation],
+  );
+
   // Each selection or edit owns one check. A fast Save awaits that same check,
   // including the contextual translation, instead of racing it with a write.
   const startCheck = useCallback(
-    (term: string, context: string, draft?: string): PendingCheck => {
+    (
+      term: string,
+      context: string,
+      draft?: string,
+      fullLineOptions?: { readonly activeCueText: string },
+    ): PendingCheck => {
       const check = async (): PendingCheck => {
         let translation = draft?.trim();
+        let highlight: readonly TextHighlightRange[] | null = null;
         if (!translation) {
-          const key = buildTranslationCacheKey(term, context, preferencesRef.current.targetLanguage);
-          translation = cacheRef.current.get(key);
-          if (!translation) {
-            const result = await requestTranslation(term, context);
-            if (checkRef.current !== request) return null;
+          if (fullLineOptions) {
+            const result = await translateSentenceWithContext({
+              contextSentence: term,
+              surroundingContext: context,
+              activeCueText: fullLineOptions.activeCueText,
+              isCurrent: () => checkRef.current === request,
+            });
+            if (!result) return null;
 
-            if (!result.ok || !result.data.translation.trim()) {
-              const error: ExtensionErrorPayload = result.ok
-                ? { code: "upstream", message: "Translation returned empty text." }
-                : result.error;
+            if (!result.ok) {
               setLookup((current) => current && ({
                 ...current,
                 translationStatus: "error",
-                translationError: error,
-                unmumbleStatus: error.code === "unauthorized" ? "signed_out" : "error",
+                translationHighlight: null,
+                translationError: result.error,
+                unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "error",
               }));
               return null;
             }
 
-            translation = result.data.translation.trim();
-            cacheRef.current.set(key, translation);
+            translation = result.translation;
+            highlight = result.highlight;
+          } else {
+            const result = await fetchCachedTranslation(term, context);
+            if (checkRef.current !== request) return null;
+
+            if (!result.ok) {
+              setLookup((current) => current && ({
+                ...current,
+                translationStatus: "error",
+                translationHighlight: null,
+                translationError: result.error,
+                unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "error",
+              }));
+              return null;
+            }
+
+            translation = result.translation;
           }
 
           const suggested = translation;
+          const suggestedHighlight = highlight;
           setLookup((current) => current && ({
             ...current,
             translationStatus: "ready",
             translation: suggested,
+            translationHighlight: suggestedHighlight,
             translationError: null,
           }));
         }
@@ -382,7 +597,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       checkRef.current = request;
       return request;
     },
-    [],
+    [fetchCachedTranslation, translateSentenceWithContext],
   );
 
   // Only edits wait for a typing pause. An explicit Save starts the check now.
@@ -405,24 +620,23 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       options?: { readonly mode?: "selection" | "full_line" },
     ) => {
       if (!cue) return;
-      const term = extractPhraseFromTokenRange(cue, startId, endId);
-      if (!term) return;
+      const selectedTerm = extractPhraseFromTokenRange(cue, startId, endId);
+      if (!selectedTerm) return;
 
       pauseForLookupIfNeeded();
 
       lookupSeqRef.current += 1;
       const mode = options?.mode ?? "selection";
-      const currentLiveCue = liveCueRef.current;
-      const surroundingContext =
-        currentLiveCue?.surroundingContext || cue.contextSentence;
-      const contextSentence =
-        (currentLiveCue?.contextWindow
-          ? buildSentenceContext(currentLiveCue.contextWindow, {
-              selectedText: term,
-            })
-          : extractSentenceFromText(cue.rawText, term)) || cue.contextSentence;
-      const translationContext =
-        contextSentence.length >= 25
+      const { contextSentence, surroundingContext } = resolveCueContext(
+        cue,
+        liveCueRef.current,
+        selectedTerm,
+      );
+      const isFullLine = mode === "full_line";
+      const term = isFullLine ? contextSentence : selectedTerm;
+      const translationContext = isFullLine
+        ? surroundingContext
+        : contextSentence.length >= 25
           ? contextSentence
           : surroundingContext || contextSentence;
 
@@ -431,21 +645,29 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         contextSentence,
         surroundingContext,
         translationContext,
+        activeCueText: cue.rawText,
         startTokenId: Math.min(startId, endId),
         endTokenId: Math.max(startId, endId),
         anchor,
         mode,
         translationStatus: "loading",
         translation: "",
+        translationHighlight: null,
         translationError: null,
         lineTranslationStatus: "idle",
         lineTranslation: "",
+        lineTranslationHighlight: null,
         lineTranslationError: null,
         unmumbleStatus: "checking",
         unmumbleError: null,
       });
 
-      startCheck(term, translationContext);
+      startCheck(
+        term,
+        translationContext,
+        undefined,
+        isFullLine ? { activeCueText: cue.rawText } : undefined,
+      );
     },
     [cue, pauseForLookupIfNeeded, startCheck],
   );
@@ -492,85 +714,77 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     setLookup((current) => current && ({
       ...current,
       translationStatus: "loading",
+      translationHighlight: null,
       translationError: null,
       unmumbleStatus: "checking",
       unmumbleError: null,
     }));
-    startCheck(lookup.term, lookup.translationContext);
-  }, [lookup, startCheck]);
+    startCheck(
+      lookup.term,
+      lookup.translationContext,
+      undefined,
+      lookup.mode === "full_line"
+        ? { activeCueText: lookup.activeCueText ?? cue?.rawText ?? lookup.term }
+        : undefined,
+    );
+  }, [cue?.rawText, lookup, startCheck]);
 
   const translateFullLine = useCallback(async () => {
     if (!lookup || lookup.lineTranslationStatus === "loading") return;
     const activeSeq = lookupSeqRef.current;
-    const targetLang = preferencesRef.current.targetLanguage;
-    const cacheKey = buildTranslationCacheKey(
-      lookup.contextSentence,
-      lookup.surroundingContext,
-      targetLang,
-    );
-    const cached = cacheRef.current.get(cacheKey);
-
-    if (cached) {
-      setLookup((current) =>
-        current
-          ? {
-              ...current,
-              lineTranslationStatus: "ready",
-              lineTranslation: cached,
-              lineTranslationError: null,
-            }
-          : null,
-      );
-      return;
-    }
 
     setLookup((current) =>
       current
         ? {
             ...current,
             lineTranslationStatus: "loading",
+            lineTranslationHighlight: null,
             lineTranslationError: null,
           }
         : null,
     );
 
-    const res = await requestTranslation(
-      lookup.contextSentence,
-      lookup.surroundingContext,
-    );
-    if (lookupSeqRef.current !== activeSeq) return;
+    const result = await translateSentenceWithContext({
+      contextSentence: lookup.contextSentence,
+      surroundingContext: lookup.surroundingContext,
+      activeCueText: lookup.activeCueText ?? cue?.rawText ?? lookup.contextSentence,
+      isCurrent: () => lookupSeqRef.current === activeSeq,
+    });
+    if (!result) return;
 
-    if (!res.ok) {
+    if (!result.ok) {
       setLookup((current) =>
         current
           ? {
               ...current,
               lineTranslationStatus: "error",
-              lineTranslationError: res.error.message,
+              lineTranslationHighlight: null,
+              lineTranslationError: result.error.message,
             }
           : null,
       );
       return;
     }
 
-    cacheRef.current.set(cacheKey, res.data.translation);
     setLookup((current) =>
       current
         ? {
             ...current,
             lineTranslationStatus: "ready",
-            lineTranslation: res.data.translation,
+            lineTranslation: result.translation,
+            lineTranslationHighlight: result.highlight,
             lineTranslationError: null,
           }
         : null,
     );
-  }, [lookup]);
+  }, [cue?.rawText, lookup, translateSentenceWithContext]);
 
   const updateTranslationDraft = useCallback((nextValue: string) => {
     checkRef.current = null;
     setLookup((current) => current && ({
       ...current,
       translation: nextValue,
+      translationHighlight: null,
       unmumbleStatus: "checking",
       unmumbleError: null,
     }));

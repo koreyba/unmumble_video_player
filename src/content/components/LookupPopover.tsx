@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { clampNumber } from "../../domain/media/time-format";
 import { normalizeLookupTerm } from "../../domain/subtitles/tokenize";
+import type { TextHighlightRange } from "../../domain/translation/segment-alignment";
+import { normalizeHighlightRanges } from "../../domain/translation/xml-span";
 import {
   BookPlusSaveIcon,
   SavedCheckIcon,
@@ -25,6 +27,34 @@ export interface LookupPopoverProps {
   readonly onOpenUnmumbleLogin: () => void;
 }
 
+function renderHighlightedText(
+  text: string,
+  ranges: readonly TextHighlightRange[] | null | undefined,
+) {
+  const normalized = normalizeHighlightRanges(text, ranges);
+  if (normalized.length === 0) {
+    return text;
+  }
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const range of normalized) {
+    if (range.start > cursor) {
+      nodes.push(text.slice(cursor, range.start));
+    }
+    nodes.push(
+      <mark key={`${range.start}-${range.end}`} className="um-context-match">
+        {text.slice(range.start, range.end)}
+      </mark>,
+    );
+    cursor = range.end;
+  }
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return nodes;
+}
+
 export function LookupPopover({
   lookup,
   onClose,
@@ -40,6 +70,8 @@ export function LookupPopover({
   const canSpeak = isSpeechSupported() && lookup.term.trim().length > 0;
   const isFullLineMode = lookup.mode === "full_line";
   const isCompactTerm = isFullLineMode || lookup.term.length > 36;
+  const hasTranslationHighlight =
+    normalizeHighlightRanges(lookup.translation, lookup.translationHighlight).length > 0;
 
   useEffect(() => {
     if (canSpeak) {
@@ -50,9 +82,13 @@ export function LookupPopover({
   useEffect(() => {
     const el = translationTextareaRef.current;
     if (!el) return;
+    if (hasTranslationHighlight) {
+      el.style.height = "";
+      return;
+    }
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [lookup.translation, lookup.translationStatus]);
+  }, [hasTranslationHighlight, lookup.translation, lookup.translationStatus]);
 
   useEffect(() => {
     return () => {
@@ -175,22 +211,50 @@ export function LookupPopover({
       ) : null}
 
       {lookup.translationStatus === "ready" || lookup.translation.length > 0 ? (
-        <textarea
-          ref={translationTextareaRef}
-          rows={1}
-          className="um-translation-input"
-          aria-label="Editable translation"
-          readOnly={lookup.unmumbleStatus === "saving"}
-          value={lookup.translation}
-          onChange={(event) => onChangeTranslation(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-          }}
-          placeholder="Translation"
-        />
+        hasTranslationHighlight ? (
+          <div
+            className="um-translation-field"
+            title="Highlighted part matches the on-screen subtitle"
+          >
+            <div className="um-translation-backdrop" aria-hidden="true">
+              {renderHighlightedText(lookup.translation, lookup.translationHighlight)}
+              {lookup.translation.endsWith("\n") ? "\u200b" : null}
+            </div>
+            <textarea
+              ref={translationTextareaRef}
+              rows={1}
+              className="um-translation-input um-translation-input--layered"
+              aria-label="Editable translation"
+              readOnly={lookup.unmumbleStatus === "saving"}
+              value={lookup.translation}
+              onChange={(event) => onChangeTranslation(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+              placeholder="Translation"
+            />
+          </div>
+        ) : (
+          <textarea
+            ref={translationTextareaRef}
+            rows={1}
+            className="um-translation-input"
+            aria-label="Editable translation"
+            readOnly={lookup.unmumbleStatus === "saving"}
+            value={lookup.translation}
+            onChange={(event) => onChangeTranslation(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+            placeholder="Translation"
+          />
+        )
       ) : null}
 
       {lookup.lineTranslationStatus === "loading" ? (
@@ -198,7 +262,12 @@ export function LookupPopover({
           Translating line…
         </p>
       ) : lookup.lineTranslationStatus === "ready" ? (
-        <p className="um-line-translation">{lookup.lineTranslation}</p>
+        <p className="um-line-translation">
+          {renderHighlightedText(
+            lookup.lineTranslation,
+            lookup.lineTranslationHighlight,
+          )}
+        </p>
       ) : lookup.lineTranslationStatus === "error" ? (
         <p className="um-line-translation um-status-text--error">
           {lookup.lineTranslationError ?? "Could not translate line."}
