@@ -31,6 +31,7 @@ interface HostCaptionSource {
   readonly showingTracks: readonly TextTrack[];
   readonly knownDomText: string;
   readonly enabled: boolean;
+  readonly domSeekGap: boolean;
 }
 
 export interface ExtractTrackCueOptions {
@@ -375,13 +376,16 @@ export class VideoSubtitleBridge {
     return this.localCues !== null;
   }
 
-  getOrderedCues(): readonly ContextCueItem[] {
+  getOrderedCues(continuingSeek = false): readonly ContextCueItem[] {
     if (this.localCues) {
       return this.localCues;
     }
 
     const source = this.readHostCaptionSource();
-    if (!source?.enabled) return [];
+    if (!source?.enabled) {
+      // Only a pending phrase step can reuse DOM history while the player seeks.
+      return continuingSeek && source?.domSeekGap ? this.observedDomCues : [];
+    }
 
     const tracks = this.video.textTracks;
     const { showingTracks } = source;
@@ -532,6 +536,7 @@ export class VideoSubtitleBridge {
       showingTracks,
       knownDomText,
       enabled: hostEnabled === true || showingTracks.length > 0 || !!knownDomText,
+      domSeekGap: this.video.seeking && !this.lastActiveTrack && this.observedDomCues.length > 0,
     };
   }
 
@@ -707,7 +712,7 @@ export class VideoSubtitleBridge {
   private emitCurrentCue(newListener?: CueListener): void {
     const source = this.localCues ? null : this.readHostCaptionSource();
     const cue = this.readCurrentCue(source);
-    const enabled = !!this.localCues || !!cue || !!source?.enabled;
+    const enabled = !!this.localCues || !!cue || !!source?.enabled || !!source?.domSeekGap;
     const key = cue
       ? `${cue.startTime ?? ""}::${cue.text}::${cue.surroundingContext}`
       : enabled ? "gap" : "off";

@@ -105,6 +105,8 @@ interface CheckedTranslation {
 
 type PendingCheck = Promise<CheckedTranslation | null>;
 
+const SEEK_TOLERANCE_SECONDS = 0.6;
+
 const PLAYER_CONTROL_SELECTOR =
   'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menuitem"], .plyr__controls, .vjs-control-bar, .ytp-chrome-bottom, .ytp-chrome-top, .ytp-popup';
 
@@ -305,7 +307,9 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   // Hold the preview through a seek gap, but clear it immediately when CC turns off.
   useEffect(() => {
+    let inGap = false;
     const unsubscribe = bridge.subscribe((next, captionsEnabled = true) => {
+      inGap = next === null;
       if (next === null) {
         const nav = navStateRef.current;
         if (captionsEnabled && nav && Date.now() < nav.holdUntil) {
@@ -317,15 +321,27 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         if (
           nav &&
           next.startTime !== null &&
-          Math.abs(next.startTime - nav.seekTime) > 0.6
+          Math.abs(next.startTime - nav.seekTime) > SEEK_TOLERANCE_SECONDS
         ) {
           navStateRef.current = null;
         }
       }
       setLiveCue(next);
     });
-    return unsubscribe;
-  }, [bridge]);
+    const handleSeeking = () => {
+      const nav = navStateRef.current;
+      if (nav && Math.abs(video.currentTime - nav.seekTime) > SEEK_TOLERANCE_SECONDS) {
+        navStateRef.current = null;
+        // Moving between two silent gaps may produce no new cue event.
+        if (inGap) setLiveCue(null);
+      }
+    };
+    video.addEventListener("seeking", handleSeeking);
+    return () => {
+      video.removeEventListener("seeking", handleSeeking);
+      unsubscribe();
+    };
+  }, [bridge, video]);
 
   useEffect(() => {
     setNativeCueSuppressed(video.ownerDocument, isActiveOnSite);
@@ -945,13 +961,13 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   const navigateToCue = useCallback(
     (findTarget: typeof findPreviousCueTarget): boolean => {
       if (!subtitlesVisible) return false;
-      const cues = bridge.getOrderedCues();
+      const nav = navStateRef.current;
+      const index = nav && Date.now() < nav.holdUntil ? nav.index : null;
+      const cues = bridge.getOrderedCues(index !== null);
       if (cues.length === 0) {
         navStateRef.current = null;
         return false;
       }
-      const nav = navStateRef.current;
-      const index = nav && Date.now() < nav.holdUntil ? nav.index : null;
       const target = findTarget(cues, video.currentTime, index);
       if (!target) return false;
 

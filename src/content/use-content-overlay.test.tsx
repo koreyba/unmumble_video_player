@@ -150,6 +150,82 @@ describe("ContentApp phrase navigation stability", () => {
     }
   });
 
+  it("keeps a DOM-only preview while a phrase seek is pending, then releases the keys if text stays absent", async () => {
+    const root = document.createElement("div");
+    root.id = "oframe-player";
+    root.innerHTML = '<video></video><span id="pjs_player_subtitle">First</span>';
+    document.body.appendChild(root);
+    const video = root.querySelector("video");
+    const line = root.querySelector("span");
+    if (!video || !line) throw new Error("Missing PlayerJS elements");
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { length: 0 }) });
+    let seeking = false;
+    Object.defineProperty(video, "seeking", { get: () => seeking });
+    video.currentTime = 2;
+    video.play = vi.fn(async () => undefined);
+    const bridge = new VideoSubtitleBridge(video);
+    const view = render(<ContentApp bridge={bridge} />);
+    try {
+      await waitFor(() => expect(view.container.textContent).toContain("First"));
+      video.currentTime = 6;
+      line.textContent = "Second";
+      await waitFor(() => expect(view.container.textContent).toContain("Second"));
+
+      expect(fireEvent.keyDown(video, { code: "ArrowLeft" })).toBe(false);
+      expect(video.currentTime).toBeCloseTo(1.96);
+      seeking = true;
+      line.textContent = "";
+      await act(async () => {
+        fireEvent.timeUpdate(video);
+        await new Promise(requestAnimationFrame);
+      });
+      expect(bridge.getOrderedCues()).toEqual([]);
+      expect(view.container.textContent).toContain("First");
+      expect(fireEvent.keyDown(video, { code: "ArrowRight" })).toBe(false);
+      expect(video.currentTime).toBeCloseTo(5.96);
+
+      seeking = false;
+      fireEvent.seeked(video);
+      await waitFor(() => expect(view.queryByLabelText("Next phrase")).toBeNull());
+      expect(fireEvent.keyDown(video, { code: "ArrowLeft" })).toBe(true);
+      expect(video.currentTime).toBeCloseTo(5.96);
+    } finally {
+      view.unmount();
+      bridge.destroy();
+      root.remove();
+    }
+  });
+
+  it("uses the current time after the viewer seeks away from a pending phrase", async () => {
+    const video = document.createElement("video");
+    video.play = vi.fn(async () => undefined);
+    video.currentTime = 3;
+    const cues = [2, 6, 10, 100].map((startTime) => ({
+      text: `Line ${startTime}`, startTime, endTime: startTime + 2,
+    }));
+    let emit: CueListener = () => {};
+    const bridge = {
+      getVideo: () => video,
+      getOrderedCues: () => cues,
+      subscribe: (listener: CueListener) => {
+        emit = listener;
+        listener({ text: "Line 2", surroundingContext: "Line 2", startTime: 2 });
+        return () => {};
+      },
+    } as unknown as VideoSubtitleBridge;
+    const view = render(<ContentApp bridge={bridge} />);
+    await view.findByLabelText("Next phrase");
+    fireEvent.keyDown(document.body, { code: "ArrowRight" });
+    expect(video.currentTime).toBeCloseTo(5.96);
+    act(() => emit(null, true));
+    expect(view.container.textContent).toContain("Line 6");
+    video.currentTime = 50;
+    fireEvent.seeking(video);
+    expect(view.queryByLabelText("Next phrase")).toBeNull();
+    fireEvent.keyDown(document.body, { code: "ArrowRight" });
+    expect(video.currentTime).toBeCloseTo(99.96);
+  });
+
   it("keeps the subtitle bar visible during seek gaps and supports rapid multi-click stepping", async () => {
     const video = document.createElement("video");
     let currentTime = 13.0;
