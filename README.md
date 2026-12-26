@@ -25,7 +25,8 @@ Select English text on an HTTP or HTTPS page, right-click and choose **Translate
 
 When you request a translation that fits a vocabulary card, the extension sends the term and its suggested translation to `POST /api/phrases/lookup`. It rechecks edited translations after a short pause. These checks also run if you use your own DeepL key. Unmumble returns only the match status.
 
-- A checkmark means you already saved that translation, including a match with one of your comma-separated alternatives.
+- When you add a new card, the green checkmark includes **Undo**. Hover or focus to see a trash icon. Click once to undo the save. After **Removed** appears, you can save again.
+- Undo is available only in the same popover, until you close it, select different text or edit the translation. A plain checkmark indicates an existing match, including one of your comma-separated alternatives. It is inactive.
 - A partial match offers **Save separately in Unmumble**.
 - A new meaning has its own **Save to Unmumble** button, even if you saved the same English word before.
 

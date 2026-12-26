@@ -872,7 +872,7 @@ const input = "Editable translation";
 const savedReply = { ok: true, data: { match: "saved" } };
 const noneReply = { ok: true, data: { match: "none" } };
 const errorReply = { ok: false, error: { code: "network", message: "Temporary glitch" } };
-const translated = { ok: true, data: { translation: "свалить" } };
+const translated = { ok: true, data: { translation: "свалить", accountId: "u1" } };
 const signedOut = { ok: false, error: { code: "unauthorized", message: "Session expired" } };
 
 async function renderLookup(overrides: {
@@ -935,6 +935,20 @@ async function renderLookup(overrides: {
 
 describe("translation-aware saves", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("offers Undo for a new subtitle save and a passive check when reopened", async () => {
+    const ui = await renderLookup({ save: () => ({
+      ok: true, data: { status: "added", phraseId: "p", updatedAt: "t", translation: "свалить" },
+    }) });
+    await ui.click(save);
+    expect(ui.getByLabelText("Undo save to Unmumble").textContent).toBe("Undo");
+    ui.check.mockReturnValueOnce(savedReply);
+    await ui.select(1);
+    expect(ui.queryByLabelText("Undo save to Unmumble")).toBeNull();
+    expect(ui.getByLabelText(saved).hasAttribute("disabled")).toBe(true);
+    await ui.click(saved);
+    expect(ui.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "UNMUMBLE_UNDO_SAVE" }));
+  });
 
   it("uses the contextual translation for lookup and the entire stitched sentence for saving", async () => {
     const translation = pendingReply();

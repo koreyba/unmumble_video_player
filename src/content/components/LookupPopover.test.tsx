@@ -81,7 +81,7 @@ describe("LookupPopover translation editor", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />
     );
@@ -141,7 +141,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -183,7 +183,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -199,7 +199,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -226,7 +226,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -245,7 +245,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -268,7 +268,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={onChangeTranslation}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -309,7 +309,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -342,7 +342,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={onRetryTranslation}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -365,7 +365,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -399,7 +399,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );

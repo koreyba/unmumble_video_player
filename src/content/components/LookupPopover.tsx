@@ -6,6 +6,7 @@ import type { TextHighlightRange } from "../../domain/translation/segment-alignm
 import { normalizeHighlightRanges } from "../../domain/translation/xml-span";
 import {
   BookPlusSaveIcon,
+  RemoveCardIcon,
   SavedCheckIcon,
   SpeakerIcon,
   UnmumbleGirlIcon,
@@ -24,7 +25,7 @@ export interface LookupPopoverProps {
   readonly onRetryTranslation: () => void;
   readonly onTranslateLine: () => void;
   readonly onChangeTranslation: (value: string) => void;
-  readonly onSaveToUnmumble: () => void;
+  readonly onToggleVocabulary: () => void;
   readonly onOpenUnmumbleLogin: () => void;
 }
 
@@ -77,13 +78,61 @@ function placePopover(anchor: SelectionAnchor, page: boolean) {
   return { left, top: below ? height - offset : offset, maxHeight, below };
 }
 
+function VocabularyButton({ lookup, onToggleVocabulary }: Pick<LookupPopoverProps, "lookup" | "onToggleVocabulary">) {
+  const [previewRemoval, setPreviewRemoval] = useState(false);
+  const status = lookup.unmumbleStatus;
+  const saved = status === "saved";
+  const canUndo = saved && !!lookup.undo;
+  const removing = status === "removing";
+  const pending = removing || status === "saving";
+  const showTrash = removing || (canUndo && previewRemoval);
+  const saveLabel = status === "partial" ? "Save separately in Unmumble" : "Save to Unmumble";
+  const label = canUndo || removing ? "Undo save to Unmumble" : saved ? "Saved to Unmumble" : saveLabel;
+
+  return (
+    <div className="um-vocabulary-action">
+      <button
+        type="button"
+        className={[
+          "um-icon-save",
+          pending && "um-icon-save--pending",
+          saved && "um-icon-save--saved",
+          showTrash && "um-icon-save--remove",
+        ].filter(Boolean).join(" ")}
+        disabled={pending || (saved && !canUndo) || (lookup.translationStatus === "ready" && !lookup.translation.trim())}
+        aria-label={label}
+        title={label}
+        aria-busy={pending}
+        // Keep the new checkmark visible while the pointer is still over Save.
+        onPointerEnter={() => setPreviewRemoval(canUndo)}
+        onPointerLeave={() => setPreviewRemoval(false)}
+        onFocus={event => setPreviewRemoval(canUndo && event.currentTarget.matches(":focus-visible"))}
+        onBlur={() => setPreviewRemoval(false)}
+        onClick={event => {
+          // A host page can synthesize clicks inside the subtitle shadow root.
+          if (saved && (!canUndo || !event.isTrusted)) return;
+          setPreviewRemoval(false);
+          onToggleVocabulary();
+        }}
+      >
+        {showTrash ? <RemoveCardIcon /> : saved ? <SavedCheckIcon /> : <BookPlusSaveIcon />}
+        <UnmumbleGirlIcon size={22} />
+        {canUndo ? <span>Undo</span> : null}
+      </button>
+      <span className="um-card-feedback" role="status">
+        {removing ? "Removing…" : status === "removed" ? "Removed" : null}
+      </span>
+    </div>
+  );
+}
+
 export function LookupPopover({
   lookup,
   onClose,
   onRetryTranslation,
   onTranslateLine,
   onChangeTranslation,
-  onSaveToUnmumble,
+  onToggleVocabulary,
   onOpenUnmumbleLogin,
 }: LookupPopoverProps) {
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -158,9 +207,6 @@ export function LookupPopover({
   const isPage = lookup.mode === "page";
   const { below, ...position } = placePopover(lookup.anchor, isPage);
   const limitMessage = vocabularyLimitMessage(lookup.term, lookup.translation);
-  const saveLabel = lookup.unmumbleStatus === "partial"
-    ? "Save separately in Unmumble"
-    : "Save to Unmumble";
   const isWholeLineSelected =
     isPage || isFullLineMode ||
     normalizeLookupTerm(lookup.term).toLowerCase() ===
@@ -251,7 +297,7 @@ export function LookupPopover({
             rows={1}
             className={`um-translation-input${hasTranslationHighlight ? " um-translation-input--layered" : ""}`}
             aria-label="Editable translation"
-            readOnly={lookup.unmumbleStatus === "saving"}
+            readOnly={lookup.unmumbleStatus === "saving" || lookup.unmumbleStatus === "removing"}
             value={lookup.translation}
             onChange={(event) => onChangeTranslation(event.target.value)}
             onKeyDown={(event) => {
@@ -294,29 +340,8 @@ export function LookupPopover({
           </button>
         ) : limitMessage ? (
           <span className="um-status-text">{limitMessage}</span>
-        ) : lookup.unmumbleStatus === "saved" ? (
-          <span
-            className="um-icon-save um-icon-save--saved"
-            role="status"
-            aria-label="Saved to Unmumble"
-            title="Saved to Unmumble"
-          >
-            <SavedCheckIcon size={17} />
-            <UnmumbleGirlIcon size={22} />
-          </span>
         ) : (
-          <button
-            type="button"
-            className={`um-icon-save${lookup.unmumbleStatus === "saving" ? " um-icon-save--saving" : ""}`}
-            disabled={lookup.unmumbleStatus === "saving" ||
-              (lookup.translationStatus === "ready" && !lookup.translation.trim())}
-            aria-label={saveLabel}
-            title={saveLabel}
-            onClick={onSaveToUnmumble}
-          >
-            <BookPlusSaveIcon size={18} />
-            <UnmumbleGirlIcon size={22} />
-          </button>
+          <VocabularyButton lookup={lookup} onToggleVocabulary={onToggleVocabulary} />
         )}
 
         {!isWholeLineSelected && lookup.lineTranslationStatus === "idle" ? (
@@ -330,7 +355,7 @@ export function LookupPopover({
         ) : null}
       </div>
 
-      {lookup.unmumbleStatus === "error" && lookup.unmumbleError ? (
+      {lookup.unmumbleError && lookup.unmumbleStatus !== "signed_out" ? (
         <p className="um-status-text um-status-text--error">{lookup.unmumbleError}</p>
       ) : null}
     </aside>

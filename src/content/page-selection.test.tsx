@@ -11,8 +11,11 @@ function install(preferences: Partial<PlayerPreferences> = {}) {
   const storageRead = vi.fn(async () => ({ [STORAGE_KEYS.PREFERENCES]: preferences }));
   const onChanged = { addListener: vi.fn(), removeListener: vi.fn() };
   const send = vi.fn(async (request: ExtensionRequest): Promise<unknown> => {
-    if (request.type === "TRANSLATE_TEXT") return { ok: true, data: { translation: "ответ" } };
+    if (request.type === "TRANSLATE_TEXT") return { ok: true, data: { translation: "ответ", accountId: "u" } };
     if (request.type === "UNMUMBLE_LOOKUP_PHRASE") return { ok: true, data: { match: "none" } };
+    if (request.type === "UNMUMBLE_SAVE_PHRASE") {
+      return { ok: true, data: { status: "added", phraseId: "p", updatedAt: "t", translation: request.translation } };
+    }
     return { ok: true, data: {} };
   });
   const create = vi.fn();
@@ -113,7 +116,16 @@ describe("Translate with Unmumble", () => {
       [{ type: "UNMUMBLE_LOOKUP_PHRASE", term: "Some words", translation: "правка" }],
       [{ type: "UNMUMBLE_SAVE_PHRASE", text: "Some words", translation: "правка", context: "" }],
     ]);
-    expect(ui.panel().querySelector('[aria-label="Saved to Unmumble"]')).toBeTruthy();
+    const undo = ui.button("Undo save to Unmumble");
+    expect(undo.disabled).toBe(false);
+    expect(undo.textContent).toBe("Undo");
+    expect(undo.classList.contains("um-icon-save--remove")).toBe(false);
+    fireEvent.pointerEnter(undo);
+    expect(undo.classList.contains("um-icon-save--remove")).toBe(true);
+    fireEvent.pointerLeave(undo);
+    expect(undo.classList.contains("um-icon-save--remove")).toBe(false);
+    fireEvent.click(undo); // Synthetic page events cannot undo a real save.
+    expect(ui.send).toHaveBeenCalledTimes(4);
     fireEvent.click(ui.button("Close"));
     expect(host()).toBeNull();
     expect(ui.onChanged.removeListener).toHaveBeenCalledWith(ui.onChanged.addListener.mock.calls[0]?.[0]);

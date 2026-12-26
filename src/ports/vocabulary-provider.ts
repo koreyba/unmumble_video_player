@@ -12,8 +12,17 @@ export interface SaveVocabularyInput {
   readonly context: string;
 }
 
+export interface UndoSaveInput {
+  readonly text: string;
+  readonly translation: string;
+  readonly accountId: string;
+  readonly phraseId: string;
+  readonly updatedAt: string;
+}
+
 export interface SaveVocabularyResult {
   readonly status: "added" | "existing";
+  readonly updatedAt?: string;
   readonly phraseId: string;
   readonly translation: string;
 }
@@ -28,5 +37,6 @@ export interface VocabularyProvider {
   getCurrentUser(): Promise<UnmumbleUser | null>;
   findSavedPhrase(term: string, translation: string): Promise<VocabularySearchMatch>;
   savePhrase(input: SaveVocabularyInput): Promise<SaveVocabularyResult>;
+  undoSave(input: UndoSaveInput): Promise<void>;
   translate(input: UnmumbleTranslateInput): Promise<string>;
 }

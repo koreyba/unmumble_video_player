@@ -25,7 +25,7 @@ Learn English while reading or watching videos. Sign in at https://unmumble.onli
 
 Select text on a web page, right-click and choose “Translate with Unmumble”. You can edit the translation and save words and phrases of up to 240 characters for practice.
 
-Click a word or drag across a phrase in the subtitles to see what it means in context. Unmumble is your personal vocabulary notebook. Save the translation and original sentence there to practice later.
+Click a word or drag across a phrase in the subtitles to see what it means in context. Unmumble is your personal vocabulary notebook. Save the translation and original sentence there to practice later. If you add a word by mistake, click Undo in the same popover.
 
 Missed a line? Press R to hear it again, or use ← and → to move between lines.
 
@@ -76,7 +76,7 @@ When the user opens the popup, the extension reads the current tab’s hostname 
 
 **Host permission**
 
-Content scripts run on HTTP and HTTPS pages and embedded frames to detect HTML5 video players, read captions locally, display interactive subtitles and show the translation popover for selected page text on request. Players can appear on many sites, including in cross-origin frames. Users can disable the overlay per site or globally. The extension contacts unmumble.online to verify the existing session, translate selected text through DeepL with nearby context only for subtitles, check for existing entries and save words on request. Only users who supply a personal DeepL key send translation requests directly to api-free.deepl.com or api.deepl.com.
+Content scripts run on HTTP and HTTPS pages and embedded frames to detect HTML5 video players, read captions locally, display interactive subtitles and show the translation popover for selected page text on request. Players can appear on many sites, including in cross-origin frames. Users can disable the overlay per site or globally. The extension contacts unmumble.online to verify the existing session, translate selected text through DeepL with nearby context only for subtitles, check for existing entries, save words and undo new saves on request. Only users who supply a personal DeepL key send translation requests directly to api-free.deepl.com or api.deepl.com.
 
 Manifest hosts include `https://unmumble.online/*`, `https://api-free.deepl.com/*` and `https://api.deepl.com/*`. Content scripts match `https://*/*` and `http://*/*`.
 
@@ -94,7 +94,7 @@ The [Privacy form](https://chrome.google.com/webstore/devconsole/f53f43c5-5838-4
 |---|---|---|
 | Personally identifiable information | Yes | Unmumble returns the signed-in user's account ID, name and email during automatic session checks. The popup displays the email. These account fields are not sent to DeepL. |
 | Authentication information | Yes | Chrome sends the existing Unmumble session cookie with authenticated requests to Unmumble. The optional personal API key is stored locally and sent only to DeepL in the authorization header. |
-| Website content | Yes | Selected web text after the menu command, or subtitle text with nearby lines, and the target language go to Unmumble for translation through DeepL, or directly to DeepL with a personal key. The extension sends the selected term and the suggested or edited translation to Unmumble for a vocabulary check, including when you use a personal DeepL key. Clicking Save sends the term and translation to Unmumble, plus the sentence for subtitles. A local SRT or VTT file is parsed on the device. |
+| Website content | Yes | Selected web text after the menu command, or subtitle text with nearby lines, and the target language go to Unmumble for translation through DeepL, or directly to DeepL with a personal key. The extension sends the selected term and the suggested or edited translation to Unmumble for a vocabulary check, including when you use a personal DeepL key. Clicking Save sends the term and translation to Unmumble, plus the sentence for subtitles. Clicking Undo checks and removes the newly saved card by ID. A local SRT or VTT file is parsed on the device. |
 | Health information | No | |
 | Financial and payment information | No | |
 | Personal communications | No | |
@@ -138,7 +138,7 @@ The Extension complies with the Chrome Web Store User Data Policy, including its
 2. **Extension Preferences (Stored Locally):** Subtitle appearance settings (font size, backdrop opacity, text color, width, position, freeze lock, auto-pause preference, and target translation language) and the list of sites where you disable the Extension are stored locally in your browser using Chrome local storage.
 3. **DeepL API Key (Stored Locally):** If you enter your own DeepL API key in the Extension, it is stored locally in your browser (`chrome.storage.local`) and is sent only in the authorization header of translation requests to DeepL's official API (`api-free.deepl.com` or `api.deepl.com`). It is never sent to Unmumble or any other server.
 4. **Text selected for translation.** On a web page, the Extension sends your selected text and target language only when you choose “Translate with Unmumble”. Longer selections are sent in parts. The page URL and surrounding page text stay in your browser. For video subtitles, clicking a word, selecting a phrase or requesting a full line sends the requested text, nearby subtitle lines for context and your target language. By default, it sends this information to Unmumble (`POST /api/translate`), which forwards it to DeepL. If you enter your own DeepL API key in the Extension, it sends the translation request directly to DeepL instead.
-5. **Vocabulary checks and saves.** When you request a translation that fits a vocabulary card, the Extension automatically sends the term and the suggested translation to Unmumble to check for a match (`POST /api/phrases/lookup`). If you edit the translation, it checks again after a brief pause or when you click Save. This also applies when you use a personal DeepL key. The check returns only the match status. Clicking Save sends the term and translation, plus the sentence for subtitles, to your Unmumble account (`POST /api/phrases`).
+5. **Vocabulary checks, saves and Undo.** When you request a translation that fits a vocabulary card, the Extension automatically sends the term and the suggested translation to Unmumble to check for a match (`POST /api/phrases/lookup`). If you edit the translation, it checks again after a brief pause or when you click Save. This also applies when you use a personal DeepL key. The check returns only the match status. Clicking Save sends the term and translation, plus the sentence for subtitles, to your Unmumble account (`POST /api/phrases`). When you click Undo in the same popover, the Extension requests the new card by ID (`GET /api/phrases?id=…`). It verifies the account and card before requesting removal (`DELETE /api/phrases?id=…`).
 
 ## What Data Is NOT Collected
 
@@ -193,8 +193,8 @@ The draft uses the default settings of free of charge, public visibility and all
 1. Sign in with Google at https://unmumble.online in the same Chrome profile. No separate password or DeepL key is needed.
 2. In the extension popup, choose a target language. Play a YouTube video with English captions and turn on CC, or load a local SRT/VTT file.
 3. Click a subtitle word or drag across a phrase to see the translation. Press R to replay a line.
-4. Click “Save to Unmumble” and check the phrase in https://unmumble.online/practice.
-5. Reopen the word to see the saved checkmark. Edit the translation to a different meaning and save a separate card.
+4. Click “Save to Unmumble” for a new phrase and keep the translation popover open.
+5. Click Undo in that popover and verify that “Removed” appears. Save again and verify the phrase at https://unmumble.online/practice. Reopen the word to see an inactive checkmark. Edit the translation to a different meaning and save a separate card.
 6. Select English text on an ordinary HTTPS article without video. Right-click, choose “Translate with Unmumble”, edit the translation and save it. Disable **This site** and repeat to check that no popover opens.
 
 ### Submission status

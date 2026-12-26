@@ -9,12 +9,13 @@ import {
   type TextHighlightRange,
 } from "../domain/translation/segment-alignment";
 import { normalizeHighlightRanges } from "../domain/translation/xml-span";
-import type { VocabularySearchMatch } from "../ports/vocabulary-provider";
+import type { UndoSaveInput, VocabularySearchMatch } from "../ports/vocabulary-provider";
 import type { ExtensionErrorPayload } from "../shared/messages";
 import {
   requestOpenUnmumbleLogin,
   requestTranslation,
   requestUnmumbleLookup,
+  requestUndoSave,
   requestUnmumbleSave,
 } from "./messaging";
 
@@ -46,7 +47,8 @@ export interface ActiveLookupState extends LookupInput {
   readonly lineTranslation: string;
   readonly lineTranslationHighlight?: readonly TextHighlightRange[] | null;
   readonly lineTranslationError: string | null;
-  readonly unmumbleStatus: "checking" | "signed_out" | "ready" | "partial" | "saving" | "saved" | "error";
+  readonly unmumbleStatus: "checking" | "signed_out" | "ready" | "partial" | "saving" | "saved" | "removing" | "removed" | "error";
+  readonly undo?: UndoSaveInput;
   readonly unmumbleError: string | null;
 }
 
@@ -69,6 +71,8 @@ type PendingCheck = Promise<CheckedTranslation | null>;
 export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: boolean) {
   const [lookup, setLookup] = useState<ActiveLookupState | null>(null);
   const cacheRef = useRef(new LruTranslationCache(200));
+  // Pin destructive actions to the account that supplied this translation.
+  const ownerRef = useRef<string | null>(null);
   const highlightCacheRef = useRef(new Map<string, readonly TextHighlightRange[]>());
   const lookupSeqRef = useRef(0);
   const checkRef = useRef<PendingCheck | null>(null);
@@ -88,7 +92,8 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
   }, [invalidateLookup]);
 
   const clearCache = useCallback(() => {
-    cacheRef.current.clear();
+    ownerRef.current = null;
+    cacheRef.current = new LruTranslationCache(200);
     highlightCacheRef.current.clear();
   }, []);
 
@@ -102,7 +107,8 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
     > => {
       const targetLang = languageRef.current;
       const cacheKey = buildTranslationCacheKey(text, context, targetLang);
-      const cached = cacheRef.current.get(cacheKey);
+      const cache = cacheRef.current;
+      const cached = cache.get(cacheKey);
       if (cached) {
         return { ok: true, translation: cached };
       }
@@ -118,7 +124,10 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       }
 
       const translation = result.data.translation.trim();
-      cacheRef.current.set(cacheKey, translation);
+      if (cache === cacheRef.current) {
+        ownerRef.current ??= result.data.accountId;
+        cache.set(cacheKey, translation);
+      }
       return { ok: true, translation };
     },
     [],
@@ -188,6 +197,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
           };
         }
         fullTranslation = res.data.translation.trim();
+        ownerRef.current ??= res.data.accountId;
         cacheRef.current.set(fullCacheKey, fullTranslation);
         xmlHighlightRanges = res.data.highlightRanges;
       }
@@ -338,7 +348,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
 
   // Only edits wait for a typing pause. An explicit Save starts the check now.
   useEffect(() => {
-    if (!isActiveOnSite || !lookup?.translation.trim() || checkRef.current) return;
+    if (!isActiveOnSite || !lookup?.translation.trim() || checkRef.current || lookup.unmumbleStatus === "removed") return;
     const timeout = window.setTimeout(() => {
       if (!checkRef.current) startCheck(lookup, lookup.translation);
     }, 250);
@@ -431,6 +441,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
     setLookup((current) => current && ({
       ...current,
       translation: nextValue,
+      undo: undefined,
       translationHighlight: null,
       unmumbleStatus: "checking",
       unmumbleError: null,
@@ -441,6 +452,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
     if (
       !lookup ||
       lookup.unmumbleStatus === "saving" ||
+      lookup.unmumbleStatus === "removing" ||
       lookup.unmumbleStatus === "saved" ||
       lookup.unmumbleStatus === "signed_out" ||
       vocabularyLimitMessage(lookup.term, lookup.translation) ||
@@ -464,14 +476,48 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
     const res = await requestUnmumbleSave(lookup.term, checked.translation, lookup.contextSentence);
     if (checkRef.current !== request) return;
 
+    // Only the open popover receives an undo action, never a cached or duplicate match.
+    const accountId = ownerRef.current;
+    const undo = res.ok && res.data.status === "added" && accountId && res.data.phraseId && res.data.updatedAt
+      ? {
+          accountId,
+          phraseId: res.data.phraseId,
+          updatedAt: res.data.updatedAt,
+          text: lookup.term,
+          translation: res.data.translation,
+        }
+      : undefined;
     setLookup((current) => current && ({
       ...current,
+      undo,
       unmumbleStatus: res.ok
         ? "saved"
         : res.error.code === "unauthorized" ? "signed_out" : "error",
       unmumbleError: res.ok ? null : res.error.message,
     }));
   }, [lookup, startCheck]);
+
+  const undoSave = useCallback(async () => {
+    if (lookup?.unmumbleStatus !== "saved" || !lookup.undo || !isActiveOnSite) return;
+    const request = checkRef.current;
+    if (!request) return;
+    setLookup(current => current && ({ ...current, unmumbleStatus: "removing", unmumbleError: null }));
+    const result = await requestUndoSave(lookup.undo);
+    if (checkRef.current !== request) return;
+    if (result.ok) {
+      // Recheck the vocabulary if the user decides to add it again.
+      checkRef.current = null;
+      setLookup(current => current && ({
+        ...current, unmumbleStatus: "removed", undo: undefined, unmumbleError: null,
+      }));
+    } else {
+      setLookup(current => current && ({
+        ...current,
+        unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "saved",
+        unmumbleError: result.error.message,
+      }));
+    }
+  }, [isActiveOnSite, lookup]);
 
   const openUnmumbleLogin = useCallback(async () => {
     await requestOpenUnmumbleLogin();
@@ -486,7 +532,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       onRetryTranslation: retryTranslation,
       onTranslateLine: translateFullLine,
       onChangeTranslation: updateTranslationDraft,
-      onSaveToUnmumble: saveToUnmumble,
+      onToggleVocabulary: lookup?.unmumbleStatus === "saved" ? undoSave : saveToUnmumble,
       onOpenUnmumbleLogin: openUnmumbleLogin,
     },
   };

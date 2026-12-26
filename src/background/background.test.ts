@@ -238,6 +238,69 @@ describe("UnmumbleClient", () => {
   });
 });
 
+describe("Undo save", () => {
+  const input = {
+    phraseId: "p/1?", accountId: "u", updatedAt: "2026-12-26T14:00:00Z",
+    text: "Run", translation: "бегать",
+  };
+  const card = {
+    id: input.phraseId, updated_at: input.updatedAt, status: "to_learn",
+    text: "run", translation: input.translation,
+  };
+  const snapshot = { user: { id: input.accountId }, phrases: [card] };
+
+  it("only treats an explicit creation as a new save", async () => {
+    const client = new UnmumbleClient(async () => jsonResponse({ id: "p", updated_at: "t" }));
+    const saved = await client.savePhrase({ text: "run", translation: "бегать", context: "" });
+    expect(saved).toMatchObject({ status: "existing", updatedAt: "t" });
+  });
+
+  it("checks and removes the newly saved ID without fetching the vocabulary", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshot))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    const result = await routeExtensionMessage({ type: "UNMUMBLE_UNDO_SAVE", input }, {
+      storage: new InMemoryStorage(), deepl: new DeepLClient(vi.fn()),
+      unmumble: new UnmumbleClient(fetch), openLoginTab: vi.fn(),
+    });
+    expect(result).toEqual({ ok: true, data: { done: true } });
+    const url = "https://unmumble.online/api/phrases?id=p%2F1%3F";
+    expect(fetch.mock.calls).toEqual([
+      [url, expect.objectContaining({ method: "GET", credentials: "include", cache: "no-store" })],
+      [url, expect.objectContaining({ method: "DELETE", credentials: "include" })],
+    ]);
+  });
+
+  it.each([{ phraseId: " " }, { updatedAt: "" }, { accountId: "" }])(
+    "does not send an incomplete undo (%j)", async (change) => {
+      const fetch = vi.fn();
+      await expect(new UnmumbleClient(fetch).undoSave({ ...input, ...change }))
+        .rejects.toMatchObject({ code: "validation" });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { user: { id: "another" } }, { phrases: [] }, { phrases: [card, card] },
+    ...[{ id: "other" }, { updated_at: "changed" }, { status: "learning_now" },
+      { text: "walk" }, { translation: "бегать, управлять" },
+    ].map(change => ({ phrases: [{ ...card, ...change }] })),
+  ])("leaves a changed card or session alone (%j)", async (change) => {
+    const fetch = vi.fn(async () => jsonResponse({ ...snapshot, ...change }));
+    await expect(new UnmumbleClient(fetch).undoSave(input)).rejects.toMatchObject({ code: "validation" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([200, 401, 500])("requires explicit removal confirmation (HTTP %i)", async status => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshot))
+      .mockResolvedValueOnce(jsonResponse({}, status));
+    await expect(new UnmumbleClient(fetch).undoSave(input)).rejects.toMatchObject({
+      code: status === 401 ? "unauthorized" : "upstream",
+    });
+  });
+});
+
 describe("routeExtensionMessage", () => {
   it("passes the translation to the vocabulary lookup", async () => {
     const fetch = vi.fn(async () => jsonResponse({ match: "partial" }));
@@ -304,7 +367,7 @@ describe("routeExtensionMessage", () => {
       },
     );
 
-    expect(res).toEqual({ ok: true, data: { translation: "выручка" } });
+    expect(res).toEqual({ ok: true, data: { translation: "выручка", accountId: "u1" } });
     expect(deeplFetch).not.toHaveBeenCalled();
   });
 
@@ -348,7 +411,7 @@ describe("routeExtensionMessage", () => {
       },
     );
 
-    expect(res).toEqual({ ok: true, data: { translation: "выручка" } });
+    expect(res).toEqual({ ok: true, data: { translation: "выручка", accountId: "u1" } });
     expect(deeplFetch).toHaveBeenCalledTimes(1);
   });
 });
