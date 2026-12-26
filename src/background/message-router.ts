@@ -46,7 +46,7 @@ export async function routeExtensionMessage(
             ok: false,
             error: {
               code: "unauthorized",
-              message: "Sign in to Unmumble to translate subtitles.",
+              message: "Sign in to Unmumble to translate text.",
             },
           };
         }

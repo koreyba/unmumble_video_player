@@ -1,8 +1,11 @@
 import type { ExtensionRequest } from "../shared/messages";
 import { DeepLClient } from "./deepl-client";
 import { routeExtensionMessage, type MessageRouterDeps } from "./message-router";
+import { registerSelectionMenu } from "./selection-menu";
 import { ChromeExtensionStorage } from "./storage";
 import { UNMUMBLE_LOGIN_URL, UnmumbleClient } from "./unmumble-client";
+
+registerSelectionMenu();
 
 const deps: MessageRouterDeps = {
   storage: new ChromeExtensionStorage(),

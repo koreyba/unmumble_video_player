@@ -82,3 +82,11 @@ export type UnmumbleLookupResponse = ExtensionResponse<{
 export type UnmumbleSaveResponse = ExtensionResponse<SaveVocabularyResult>;
 export type SettingsStateResponse = ExtensionResponse<SettingsStatePayload>;
 export type EmptyOkResponse = ExtensionResponse<{ readonly done: true }>;
+
+// Worker → the single content frame that owns the browser selection.
+export interface PageSelectionRequest {
+  readonly type: "TRANSLATE_PAGE_SELECTION";
+  readonly text: string;
+  readonly pageHost: string;
+  readonly documentUrl: string;
+}

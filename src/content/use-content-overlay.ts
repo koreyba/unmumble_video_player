@@ -25,6 +25,7 @@ import {
 import { parseSubtitleFile } from "../domain/subtitles/vtt-parser";
 import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
 import { requestUnmumbleStatus } from "./messaging";
+import { isPageLookupTarget } from "./shadow-mount";
 import { useLookup, type SelectionAnchor } from "./use-lookup";
 import {
   setNativeCueSuppressed,
@@ -543,7 +544,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     const win = doc.defaultView ?? window;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || isPageLookupTarget(event.target)) return;
       if (event.code === "Escape" && lookup) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -575,7 +576,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     };
 
     const handleOutsideClick = (event: PointerEvent) => {
-      if (!lookup) return;
+      if (!lookup || isPageLookupTarget(event.target)) return;
       const path = event.composedPath();
       const clickedInsideOverlay = path.some(
         (node) =>

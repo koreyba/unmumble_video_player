@@ -170,7 +170,7 @@ export function SubtitleOverlay({
 
   const activeRange =
     dragRange ??
-    (lookup && lookup.mode !== "full_line"
+    (lookup?.startTokenId != null && lookup.endTokenId != null && lookup.mode !== "full_line"
       ? ([lookup.startTokenId, lookup.endTokenId] as const)
       : null);
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { clampNumber } from "../../domain/media/time-format";
 import { normalizeLookupTerm } from "../../domain/subtitles/tokenize";
+import { vocabularyLimitMessage } from "../../domain/translation/page-text";
 import type { TextHighlightRange } from "../../domain/translation/segment-alignment";
 import { normalizeHighlightRanges } from "../../domain/translation/xml-span";
 import {
@@ -15,7 +16,7 @@ import {
   warmUpSpeechVoices,
   type SpeechHandle,
 } from "../speech";
-import type { ActiveLookupState } from "../use-lookup";
+import type { ActiveLookupState, SelectionAnchor } from "../use-lookup";
 
 export interface LookupPopoverProps {
   readonly lookup: ActiveLookupState;
@@ -53,6 +54,27 @@ function renderHighlightedText(
     nodes.push(text.slice(cursor));
   }
   return nodes;
+}
+
+function placePopover(anchor: SelectionAnchor, page: boolean) {
+  const width = window.innerWidth;
+  const margin = Math.min(180, width / 2);
+  const left = clampNumber(anchor.left + anchor.width / 2, margin, width - margin);
+  if (!page) return { left, top: Math.max(190, anchor.top) };
+
+  const height = window.innerHeight;
+  const bottom = anchor.top + anchor.height;
+  const gap = 14; // Matches the popover transform.
+  const inset = 12;
+  const preferredHeight = 250;
+  const below = anchor.top < preferredHeight + gap + inset && height - bottom > anchor.top;
+  // Leave space for the panel even when a multi-line selection fills the viewport.
+  const maxSpace = Math.max(0, height - 2 * inset);
+  const minSpace = Math.min(preferredHeight, maxSpace);
+  const edge = below ? height - bottom : anchor.top;
+  const maxHeight = clampNumber(edge - gap - inset, minSpace, maxSpace);
+  const offset = maxHeight + gap + inset;
+  return { left, top: below ? height - offset : offset, maxHeight, below };
 }
 
 export function LookupPopover({
@@ -133,25 +155,28 @@ export function LookupPopover({
     }
   };
 
-  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
-  const centerX = lookup.anchor.left + lookup.anchor.width / 2;
-  const clampedX = clampNumber(centerX, 180, Math.max(180, viewportWidth - 180));
-  const clampedY = Math.max(190, lookup.anchor.top);
-
+  const isPage = lookup.mode === "page";
+  const { below, ...position } = placePopover(lookup.anchor, isPage);
+  const limitMessage = vocabularyLimitMessage(lookup.term, lookup.translation);
   const saveLabel = lookup.unmumbleStatus === "partial"
     ? "Save separately in Unmumble"
     : "Save to Unmumble";
   const isWholeLineSelected =
-    isFullLineMode ||
+    isPage || isFullLineMode ||
     normalizeLookupTerm(lookup.term).toLowerCase() ===
       normalizeLookupTerm(lookup.contextSentence).toLowerCase();
 
   return (
     <aside
-      className={`um-popover${isFullLineMode ? " um-popover--full-line" : ""}`}
+      className={[
+        "um-popover",
+        isFullLineMode && "um-popover--full-line",
+        isPage && "um-popover--page",
+        below && "um-popover--below",
+      ].filter(Boolean).join(" ")}
       role="dialog"
       aria-label="Translation and Unmumble vocabulary"
-      style={{ left: `${clampedX}px`, top: `${clampedY}px` }}
+      style={position}
     >
       <div className="um-popover-head">
         <div className="um-term-wrap">
@@ -284,6 +309,8 @@ export function LookupPopover({
             <UnmumbleGirlIcon size={20} />
             <span>Sign in on Unmumble</span>
           </button>
+        ) : limitMessage ? (
+          <span className="um-status-text">{limitMessage}</span>
         ) : lookup.unmumbleStatus === "saved" ? (
           <span
             className="um-icon-save um-icon-save--saved"

@@ -464,6 +464,35 @@ export const OVERLAY_CSS = `
   cursor: default;
 }
 
+@keyframes um-pop-in-below {
+  from { opacity: 0; transform: translate(-50%, 8px) scale(0.98); }
+  to { opacity: 1; transform: translate(-50%, 14px); }
+}
+
+.um-popover--below {
+  transform: translate(-50%, 14px);
+  animation-name: um-pop-in-below;
+}
+
+.um-popover--page {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.um-popover--page > * {
+  flex-shrink: 0;
+}
+
+.um-popover--page .um-term {
+  max-height: 20vh;
+  overflow: auto;
+}
+
+.um-popover--page .um-translation-input {
+  max-height: 36vh;
+  overflow: auto;
+}
+
 .um-popover-head {
   display: flex;
   align-items: flex-start;

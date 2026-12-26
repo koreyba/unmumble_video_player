@@ -1,6 +1,8 @@
 # Chrome Web Store Listing — Unmumble — Translate Subtitles as You Watch
 
-> Last Updated: 2026-12-18
+> Last Updated: 2026-12-26
+
+> Before publishing the page selection feature, update the live privacy policy, store listing and permission disclosures using the drafts below.
 
 ## Store Listing
 
@@ -14,12 +16,14 @@ Unmumble
 Unmumble Subtitles
 
 **Short Description** [REQUIRED]
-Click a word or select a phrase in video subtitles to translate it in context and save it to your Unmumble vocabulary.
+Translate video subtitles or right-click selected web text to translate it and save words to your Unmumble vocabulary.
 
 **Detailed Description** [REQUIRED]
 
 ```text
-Translate any subtitles by a click! Sign in at https://unmumble.online
+Learn English while reading or watching videos. Sign in at https://unmumble.online
+
+Select text on a web page, right-click and choose “Translate with Unmumble”. You can edit the translation and save words and phrases of up to 240 characters for practice.
 
 Click a word or drag across a phrase in the subtitles to see what it means in context. Unmumble is your personal vocabulary notebook. Save the translation and original sentence there to practice later.
 
@@ -37,7 +41,7 @@ Turn on captions on YouTube or another supported site.
 Productivity → Education
 
 **Single Purpose** [REQUIRED]
-Unmumble makes video subtitles interactive so language learners can translate words and phrases in context and save them to their Unmumble vocabulary for practice.
+Unmumble helps learners translate English words and phrases from web pages and video subtitles and save them to their vocabulary for practice.
 
 **Primary Language** [REQUIRED]
 English
@@ -64,11 +68,15 @@ The extension uses chrome.storage.local to remember subtitle appearance and posi
 
 **activeTab**
 
-When the user opens the popup, the extension reads the current tab’s hostname so it can show the site name and let the user enable or disable interactive subtitles for that site. It does not record browsing history.
+When the user opens the popup, the extension reads the current tab’s hostname so it can show the site name and let the user enable or disable subtitles and selected text translation for that site. It does not record browsing history.
+
+**contextMenus**
+
+“Translate with Unmumble” lets the user explicitly request translation of selected text on HTTP and HTTPS pages. Chrome supplies the selection and identifies the frame. The extension uses the page and frame URLs locally to check site settings and target the popover.
 
 **Host permission**
 
-Content scripts run on HTTP and HTTPS pages and embedded frames to detect HTML5 video players, read captions locally and display interactive subtitles. Players can appear on many sites, including in cross-origin frames. Users can disable the overlay per site or globally. The extension contacts unmumble.online to verify the existing session, translate selected text with nearby subtitle context through DeepL, check for existing entries and save words on request. Only users who supply a personal DeepL key send translation requests directly to api-free.deepl.com or api.deepl.com.
+Content scripts run on HTTP and HTTPS pages and embedded frames to detect HTML5 video players, read captions locally, display interactive subtitles and show the translation popover for selected page text on request. Players can appear on many sites, including in cross-origin frames. Users can disable the overlay per site or globally. The extension contacts unmumble.online to verify the existing session, translate selected text through DeepL with nearby context only for subtitles, check for existing entries and save words on request. Only users who supply a personal DeepL key send translation requests directly to api-free.deepl.com or api.deepl.com.
 
 Manifest hosts include `https://unmumble.online/*`, `https://api-free.deepl.com/*` and `https://api.deepl.com/*`. Content scripts match `https://*/*` and `http://*/*`.
 
@@ -86,7 +94,7 @@ The [Privacy form](https://chrome.google.com/webstore/devconsole/f53f43c5-5838-4
 |---|---|---|
 | Personally identifiable information | Yes | Unmumble returns the signed-in user's account ID, name and email during automatic session checks. The popup displays the email. These account fields are not sent to DeepL. |
 | Authentication information | Yes | Chrome sends the existing Unmumble session cookie with authenticated requests to Unmumble. The optional personal API key is stored locally and sent only to DeepL in the authorization header. |
-| Website content | Yes | Selected subtitle text, nearby lines and the target language go to Unmumble for translation through DeepL, or directly to DeepL with a personal key. The extension sends the selected term and the suggested or edited translation to Unmumble for a vocabulary check, including when you use a personal DeepL key. Clicking Save sends the term, translation and subtitle sentence to Unmumble. A local SRT or VTT file is parsed on the device. |
+| Website content | Yes | Selected web text after the menu command, or subtitle text with nearby lines, and the target language go to Unmumble for translation through DeepL, or directly to DeepL with a personal key. The extension sends the selected term and the suggested or edited translation to Unmumble for a vocabulary check, including when you use a personal DeepL key. Clicking Save sends the term and translation to Unmumble, plus the sentence for subtitles. A local SRT or VTT file is parsed on the device. |
 | Health information | No | |
 | Financial and payment information | No | |
 | Personal communications | No | |
@@ -114,11 +122,11 @@ The [Limited Use statement](https://developer.chrome.com/docs/webstore/program-p
 ```markdown
 # Privacy Policy for Unmumble — Translate Subtitles as You Watch
 
-Last updated: 2026-12-18
+Last updated: 2026-12-26
 
 ## Overview
 
-The Unmumble Chrome extension ("the Extension") helps you learn languages from web videos by making subtitles interactive, translating selected words or phrases with DeepL, and saving vocabulary to your account on [https://unmumble.online](https://unmumble.online/).
+The Unmumble Chrome extension ("the Extension") helps you learn English by translating selected web text and video subtitles with DeepL and saving vocabulary to your account on [https://unmumble.online](https://unmumble.online/).
 
 ## Limited Use
 
@@ -129,8 +137,8 @@ The Extension complies with the Chrome Web Store User Data Policy, including its
 1. **Unmumble Account:** The Extension automatically checks whether you are signed in (`GET /api/me`), even before you select text. It uses your existing session cookie for `unmumble.online` to verify your account, access your vocabulary, and use the built-in translator. Unmumble returns your account ID, name, and email address. The popup shows your email address.
 2. **Extension Preferences (Stored Locally):** Subtitle appearance settings (font size, backdrop opacity, text color, width, position, freeze lock, auto-pause preference, and target translation language) and the list of sites where you disable the Extension are stored locally in your browser using Chrome local storage.
 3. **DeepL API Key (Stored Locally):** If you enter your own DeepL API key in the Extension, it is stored locally in your browser (`chrome.storage.local`) and is sent only in the authorization header of translation requests to DeepL's official API (`api-free.deepl.com` or `api.deepl.com`). It is never sent to Unmumble or any other server.
-4. **Selected Subtitle Text (User-Initiated Only):** When you select a word or phrase or request a full-line translation, the Extension sends the selected text, nearby subtitle lines for context, and your target language for translation. By default, it sends this information to Unmumble (`POST /api/translate`), which forwards it to DeepL. If you enter your own DeepL API key in the Extension, it sends the translation request directly to DeepL instead.
-5. **Vocabulary checks and saves.** When you select a word or phrase, the Extension automatically sends that term and the suggested translation to Unmumble to check for a match (`POST /api/phrases/lookup`). If you edit the translation, it checks again after a brief pause or when you click Save. This also applies when you use a personal DeepL key. The check returns only the match status. Clicking Save sends the term, translation, and subtitle sentence to your Unmumble account (`POST /api/phrases`).
+4. **Text selected for translation.** On a web page, the Extension sends your selected text and target language only when you choose “Translate with Unmumble”. Longer selections are sent in parts. The page URL and surrounding page text stay in your browser. For video subtitles, clicking a word, selecting a phrase or requesting a full line sends the requested text, nearby subtitle lines for context and your target language. By default, it sends this information to Unmumble (`POST /api/translate`), which forwards it to DeepL. If you enter your own DeepL API key in the Extension, it sends the translation request directly to DeepL instead.
+5. **Vocabulary checks and saves.** When you request a translation that fits a vocabulary card, the Extension automatically sends the term and the suggested translation to Unmumble to check for a match (`POST /api/phrases/lookup`). If you edit the translation, it checks again after a brief pause or when you click Save. This also applies when you use a personal DeepL key. The check returns only the match status. Clicking Save sends the term and translation, plus the sentence for subtitles, to your Unmumble account (`POST /api/phrases`).
 
 ## What Data Is NOT Collected
 
@@ -138,7 +146,7 @@ The Extension does not collect browsing history, analytics, telemetry, or advert
 
 ## Third-Party Services
 
-- **[DeepL SE](https://www.deepl.com/en/privacy)** receives the text you select for translation, subtitle context, and target language through Unmumble or directly from the Extension when you use your own DeepL API key.
+- **[DeepL SE](https://www.deepl.com/en/privacy)** receives the text you request for translation, your target language and any subtitle context through Unmumble or directly from the Extension when you use your own DeepL API key.
 - **[Unmumble](https://unmumble.online/)** verifies your account, provides the default translation service through DeepL, checks translations against your vocabulary, and stores entries you choose to save.
 
 ## Data Retention and Deletion
@@ -187,6 +195,7 @@ The draft uses the default settings of free of charge, public visibility and all
 3. Click a subtitle word or drag across a phrase to see the translation. Press R to replay a line.
 4. Click “Save to Unmumble” and check the phrase in https://unmumble.online/practice.
 5. Reopen the word to see the saved checkmark. Edit the translation to a different meaning and save a separate card.
+6. Select English text on an ordinary HTTPS article without video. Right-click, choose “Translate with Unmumble”, edit the translation and save it. Disable **This site** and repeat to check that no popover opens.
 
 ### Submission status
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TargetLanguageCode } from "../domain/settings/preferences";
 import { LruTranslationCache } from "../domain/translation/cache";
+import { pageTextChunks, vocabularyLimitMessage } from "../domain/translation/page-text";
 import { buildTranslationCacheKey } from "../domain/translation/deepl-routing";
 import {
   findTranslatedHighlightRange,
@@ -30,10 +31,10 @@ export interface LookupInput {
   readonly surroundingContext: string;
   readonly translationContext: string;
   readonly activeCueText?: string;
-  readonly startTokenId: number;
-  readonly endTokenId: number;
+  readonly startTokenId?: number;
+  readonly endTokenId?: number;
   readonly anchor: SelectionAnchor;
-  readonly mode?: "selection" | "full_line";
+  readonly mode?: "selection" | "full_line" | "page";
 }
 
 export interface ActiveLookupState extends LookupInput {
@@ -49,7 +50,7 @@ export interface ActiveLookupState extends LookupInput {
   readonly unmumbleError: string | null;
 }
 
-type FullLineTranslationOutcome =
+type TranslationOutcome =
   | {
       readonly ok: true;
       readonly translation: string;
@@ -134,7 +135,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       readonly surroundingContext: string;
       readonly activeCueText: string;
       readonly isCurrent: () => boolean;
-    }): Promise<FullLineTranslationOutcome> => {
+    }): Promise<TranslationOutcome> => {
       const segment = resolveOnScreenSegment(
         params.contextSentence,
         params.activeCueText,
@@ -247,70 +248,65 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
     [fetchCachedTranslation],
   );
 
+  const translateInput = useCallback(async (
+    input: LookupInput,
+    isCurrent: () => boolean,
+  ): Promise<TranslationOutcome> => {
+    if (input.mode === "full_line") {
+      return translateSentenceWithContext({
+        contextSentence: input.term,
+        surroundingContext: input.translationContext,
+        activeCueText: input.activeCueText ?? input.term,
+        isCurrent,
+      });
+    }
+
+    const chunks = input.mode === "page" ? pageTextChunks(input.term) : [input.term];
+    const parts: string[] = [];
+    for (const chunk of chunks) {
+      const result = await fetchCachedTranslation(chunk, input.translationContext);
+      if (!isCurrent()) return null;
+      if (!result.ok) return result;
+      parts.push(result.translation);
+    }
+    return { ok: true, translation: parts.join(" "), highlight: null };
+  }, [fetchCachedTranslation, translateSentenceWithContext]);
+
   // Each selection or edit owns one check. A fast Save awaits that same check,
   // including the contextual translation, instead of racing it with a write.
   const startCheck = useCallback(
-    (
-      term: string,
-      context: string,
-      draft?: string,
-      fullLineOptions?: { readonly activeCueText: string },
-    ): PendingCheck => {
+    (input: LookupInput, draft?: string): PendingCheck => {
+      const { term } = input;
       const check = async (): PendingCheck => {
         let translation = draft?.trim();
-        let highlight: readonly TextHighlightRange[] | null = null;
         if (!translation) {
-          if (fullLineOptions) {
-            const result = await translateSentenceWithContext({
-              contextSentence: term,
-              surroundingContext: context,
-              activeCueText: fullLineOptions.activeCueText,
-              isCurrent: () => checkRef.current === request,
-            });
-            if (!result) return null;
-
-            if (!result.ok) {
-              setLookup((current) => current && ({
-                ...current,
-                translationStatus: "error",
-                translationHighlight: null,
-                translationError: result.error,
-                unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "error",
-              }));
-              return null;
-            }
-
-            translation = result.translation;
-            highlight = result.highlight;
-          } else {
-            const result = await fetchCachedTranslation(term, context);
-            if (checkRef.current !== request) return null;
-
-            if (!result.ok) {
-              setLookup((current) => current && ({
-                ...current,
-                translationStatus: "error",
-                translationHighlight: null,
-                translationError: result.error,
-                unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "error",
-              }));
-              return null;
-            }
-
-            translation = result.translation;
+          const result = await translateInput(input, () => checkRef.current === request);
+          if (!result || checkRef.current !== request) return null;
+          if (!result.ok) {
+            setLookup((current) => current && ({
+              ...current,
+              translationStatus: "error",
+              translationHighlight: null,
+              translationError: result.error,
+              unmumbleStatus: result.error.code === "unauthorized" ? "signed_out" : "error",
+            }));
+            return null;
           }
 
-          const suggested = translation;
-          const suggestedHighlight = highlight;
+          translation = result.translation;
           setLookup((current) => current && ({
             ...current,
             translationStatus: "ready",
-            translation: suggested,
-            translationHighlight: suggestedHighlight,
+            translation: result.translation,
+            translationHighlight: result.highlight,
             translationError: null,
           }));
         }
 
+        if (vocabularyLimitMessage(term, translation)) {
+          setLookup((current) => current && ({ ...current, unmumbleStatus: "ready" }));
+          return null;
+        }
         const result = await requestUnmumbleLookup(term, translation);
         if (checkRef.current !== request) return null;
         if (!result.ok) {
@@ -337,20 +333,17 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       checkRef.current = request;
       return request;
     },
-    [fetchCachedTranslation, translateSentenceWithContext],
+    [translateInput],
   );
 
   // Only edits wait for a typing pause. An explicit Save starts the check now.
-  const term = lookup?.term;
-  const draft = lookup?.translation;
-  const translationContext = lookup?.translationContext;
   useEffect(() => {
-    if (!isActiveOnSite || !term || !draft?.trim() || translationContext === undefined || checkRef.current) return;
+    if (!isActiveOnSite || !lookup?.translation.trim() || checkRef.current) return;
     const timeout = window.setTimeout(() => {
-      if (!checkRef.current) startCheck(term, translationContext, draft);
+      if (!checkRef.current) startCheck(lookup, lookup.translation);
     }, 250);
     return () => window.clearTimeout(timeout);
-  }, [isActiveOnSite, term, draft, translationContext, startCheck]);
+  }, [isActiveOnSite, lookup, startCheck]);
 
   const beginLookup = useCallback((input: LookupInput) => {
     lookupSeqRef.current += 1;
@@ -367,12 +360,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       unmumbleStatus: "checking",
       unmumbleError: null,
     });
-    startCheck(
-      input.term,
-      input.translationContext,
-      undefined,
-      input.mode === "full_line" ? { activeCueText: input.activeCueText ?? input.term } : undefined,
-    );
+    startCheck(input);
   }, [startCheck]);
 
   const retryTranslation = useCallback(() => {
@@ -385,14 +373,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       unmumbleStatus: "checking",
       unmumbleError: null,
     }));
-    startCheck(
-      lookup.term,
-      lookup.translationContext,
-      undefined,
-      lookup.mode === "full_line"
-        ? { activeCueText: lookup.activeCueText ?? lookup.term }
-        : undefined,
-    );
+    startCheck(lookup);
   }, [lookup, startCheck]);
 
   const translateFullLine = useCallback(async () => {
@@ -462,6 +443,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       lookup.unmumbleStatus === "saving" ||
       lookup.unmumbleStatus === "saved" ||
       lookup.unmumbleStatus === "signed_out" ||
+      vocabularyLimitMessage(lookup.term, lookup.translation) ||
       (lookup.translationStatus === "ready" && !lookup.translation.trim())
     ) return;
 
@@ -472,7 +454,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
     }));
 
     const request = lookup.unmumbleStatus === "error" || !checkRef.current
-      ? startCheck(lookup.term, lookup.translationContext, lookup.translation)
+      ? startCheck(lookup, lookup.translation)
       : checkRef.current;
     const checked = await request;
     if (!checked || checkRef.current !== request || checked.match === "saved") return;

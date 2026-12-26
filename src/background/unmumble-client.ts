@@ -184,7 +184,7 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in on unmumble.online to translate subtitles.",
+        "Sign in on unmumble.online to translate text.",
       );
     }
 

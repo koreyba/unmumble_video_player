@@ -3,7 +3,7 @@
   "name": "Unmumble — Translate Subtitles as You Watch",
   "short_name": "Unmumble",
   "version": "0.4.1",
-  "description": "Click a word or select a phrase in video subtitles to translate it in context and save it to your Unmumble vocabulary.",
+  "description": "Translate video subtitles or right-click selected web text to translate it and save words to your Unmumble vocabulary.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -20,7 +20,8 @@
   },
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://unmumble.online/*",

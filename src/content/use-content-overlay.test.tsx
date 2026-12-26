@@ -4,6 +4,7 @@ import { STORAGE_KEYS } from "../background/storage";
 import type { ContextCueItem } from "../domain/subtitles/context-window";
 import type { ExtensionRequest } from "../shared/messages";
 import { ContentApp } from "./components/ContentApp";
+import { createPageLookupMount } from "./shadow-mount";
 import { type CueListener, type LiveSubtitleCue, VideoSubtitleBridge } from "./video-subtitle-bridge";
 
 function installChromeMock(signedIn = true) {
@@ -1075,6 +1076,23 @@ describe("translation-aware saves", () => {
     ui.container.appendChild(host);
     expect(fireEvent.keyDown(editor, { code: "KeyR", composed: true })).toBe(true);
     expect(ui.getByLabelText(input)).toBeTruthy();
+  });
+
+  it("leaves typing and clicks inside a closed page popover to its own editor", async () => {
+    const ui = await renderLookup();
+    const page = createPageLookupMount();
+    try {
+      const editor = document.createElement("textarea");
+      page.mountPoint.append(editor);
+      fireEvent.pointerDown(editor, { composed: true });
+      for (const code of ["KeyR", "KeyS", "ArrowRight"]) {
+        expect(fireEvent.keyDown(editor, { code, composed: true })).toBe(true);
+      }
+      expect(ui.getByLabelText(input)).toBeTruthy();
+      expect(ui.getByLabelText("Next phrase")).toBeTruthy();
+    } finally {
+      page.destroy();
+    }
   });
 
   it("disables saving an empty draft without fetching an unwanted replacement", async () => {

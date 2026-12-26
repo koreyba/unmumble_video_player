@@ -1,6 +1,8 @@
 import { createRoot, type Root } from "react-dom/client";
 import { ContentApp } from "./components/ContentApp";
+import { listenForPageSelections } from "./page-selection";
 import { createShadowOverlayMount, type ShadowMountHandle } from "./shadow-mount";
+import { observeVideos } from "./video-discovery";
 import { VideoSubtitleBridge } from "./video-subtitle-bridge";
 
 interface MountedVideoOverlay {
@@ -42,26 +44,8 @@ function startContentOverlay(): void {
     }
   }
 
-  function scanDocumentForVideos(): void {
-    cleanupDetachedVideos();
-    const videos = document.querySelectorAll("video");
-    for (const video of videos) {
-      attachOverlayToVideo(video);
-    }
-  }
-
-  scanDocumentForVideos();
-
-  const observer = new MutationObserver(() => {
-    scanDocumentForVideos();
-  });
-
-  if (document.documentElement) {
-    observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
-  }
+  listenForPageSelections();
+  observeVideos(attachOverlayToVideo, cleanupDetachedVideos);
 }
 
 startContentOverlay();
