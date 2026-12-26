@@ -68,12 +68,13 @@ describe("ContentApp phrase navigation stability", () => {
         return () => {};
       },
     }) as unknown as VideoSubtitleBridge;
-    const view = render(<>
+    // Flush the sign-in effect and the resulting keyboard subscriptions before pressing keys.
+    const view = await act(async () => render(<>
       <ContentApp bridge={makeBridge(ad)} />
       <ContentApp bridge={makeBridge(video)} />
-    </>);
+    </>));
     view.container.append(ad, video);
-    await view.findByLabelText("Next phrase");
+    expect(view.getByLabelText("Next phrase")).toBeTruthy();
     const press = (code: string) => fireEvent.keyDown(document.body, { code });
     expect(press("ArrowRight")).toBe(false);
     expect(video.currentTime).toBeCloseTo(5.96);
@@ -125,9 +126,9 @@ describe("ContentApp phrase navigation stability", () => {
       value: Object.assign(new EventTarget(), { 0: track, length: 1 }),
     });
     const bridge = new VideoSubtitleBridge(video);
-    const view = render(<ContentApp bridge={bridge} />);
+    const view = await act(async () => render(<ContentApp bridge={bridge} />));
     try {
-      await view.findByLabelText("Next phrase");
+      expect(view.getByLabelText("Next phrase")).toBeTruthy();
       expect(fireEvent.keyDown(video, { code: "ArrowRight" })).toBe(false);
       expect(view.container.textContent).toContain("Last");
       vi.mocked(video.play).mockClear();
@@ -164,9 +165,9 @@ describe("ContentApp phrase navigation stability", () => {
     video.currentTime = 2;
     video.play = vi.fn(async () => undefined);
     const bridge = new VideoSubtitleBridge(video);
-    const view = render(<ContentApp bridge={bridge} />);
+    const view = await act(async () => render(<ContentApp bridge={bridge} />));
     try {
-      await waitFor(() => expect(view.container.textContent).toContain("First"));
+      expect(view.container.textContent).toContain("First");
       video.currentTime = 6;
       line.textContent = "Second";
       await waitFor(() => expect(view.container.textContent).toContain("Second"));
@@ -213,8 +214,8 @@ describe("ContentApp phrase navigation stability", () => {
         return () => {};
       },
     } as unknown as VideoSubtitleBridge;
-    const view = render(<ContentApp bridge={bridge} />);
-    await view.findByLabelText("Next phrase");
+    const view = await act(async () => render(<ContentApp bridge={bridge} />));
+    expect(view.getByLabelText("Next phrase")).toBeTruthy();
     fireEvent.keyDown(document.body, { code: "ArrowRight" });
     expect(video.currentTime).toBeCloseTo(5.96);
     act(() => emit(null, true));
