@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/koreyba/unmumble_video_player/compare/v0.4.1...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* translate selected web text and undo new vocabulary saves ([#14](https://github.com/koreyba/unmumble_video_player/issues/14)) ([e76104e](https://github.com/koreyba/unmumble_video_player/commit/e76104e6ac350bbb6fdde4b395b413518c4fe2f9))
+
 ## [0.4.1](https://github.com/koreyba/unmumble_video_player/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
