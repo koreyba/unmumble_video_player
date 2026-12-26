@@ -9,7 +9,7 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 - **Words & Multi-Word Phrases:** Click a single word or drag / `Shift+click` across phrases (e.g. phrasal verbs and idioms) — playback auto-pauses and resumes cleanly on dismiss.
 - **Contextual DeepL Translation:** Translates the selected word or phrase using the surrounding subtitle context (quality-optimized DeepL model, auto-routing Free `:fx` and Pro keys) plus optional full-line translation.
 - **Google / Unmumble One-Click Sync:** Uses your existing Google-authenticated session on `https://unmumble.online` to detect already-saved phrases and save new words with their video sentence context.
-- **Customizable Subtitles & Navigation:** Resize subtitle width from left/right edges, adjust font size (14–64px), backdrop opacity (0–100%), text color (white / yellow / black), lock position with Freeze, and step between phrases via in-frame `‹` / `›` buttons or `←` / `→` / `R` / `S`.
+- **Customizable Subtitles & Navigation:** Resize subtitle width from left/right edges, adjust font size (14–64px), backdrop opacity (0–100%), text color (white / yellow / black), and lock position with Freeze. Use `‹` / `›` or `←` / `→` to step between phrases, `R` to repeat, and `S` to hide or show subtitles. When subtitles are off or hidden, the player handles seeking as usual.
 - **Local `.srt` / `.vtt` Upload:** Load a local subtitle file onto any active video player.
 
 ## How saved translations work

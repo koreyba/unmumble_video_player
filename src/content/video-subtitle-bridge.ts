@@ -25,7 +25,14 @@ export interface LiveSubtitleCue {
   readonly contextWindow?: CueContextWindow | null;
 }
 
-export type CueListener = (cue: LiveSubtitleCue | null) => void;
+export type CueListener = (cue: LiveSubtitleCue | null, captionsEnabled?: boolean) => void;
+
+interface HostCaptionSource {
+  readonly showingTracks: readonly TextTrack[];
+  readonly knownDomText: string;
+  readonly enabled: boolean;
+  readonly domSeekGap: boolean;
+}
 
 export interface ExtractTrackCueOptions {
   readonly allowHidden?: boolean;
@@ -267,6 +274,7 @@ export function setNativeCueSuppressed(doc: Document, suppressed: boolean): void
     }
     .ytp-caption-window-container,
     .plyr__captions,
+    .allplay__captions,
     .vjs-text-track-display,
     pjsdiv[id$="_subtitle"],
     [id^="pjs_"][id$="_subtitle"],
@@ -328,7 +336,7 @@ export class VideoSubtitleBridge {
 
   subscribe(listener: CueListener): () => void {
     this.listeners.add(listener);
-    listener(this.readCurrentCue());
+    this.emitCurrentCue(listener);
     return () => {
       this.listeners.delete(listener);
     };
@@ -351,7 +359,7 @@ export class VideoSubtitleBridge {
     });
     this.domObserver.observe(nextRoot, {
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["class", "aria-pressed", "hidden"],
       childList: true,
       characterData: true,
       subtree: true,
@@ -368,13 +376,19 @@ export class VideoSubtitleBridge {
     return this.localCues !== null;
   }
 
-  getOrderedCues(): readonly ContextCueItem[] {
+  getOrderedCues(continuingSeek = false): readonly ContextCueItem[] {
     if (this.localCues) {
       return this.localCues;
     }
 
+    const source = this.readHostCaptionSource();
+    if (!source?.enabled) {
+      // Only a pending phrase step can reuse DOM history while the player seeks.
+      return continuingSeek && source?.domSeekGap ? this.observedDomCues : [];
+    }
+
     const tracks = this.video.textTracks;
-    const showingTracks = collectSubtitleTracksByMode(tracks, "showing");
+    const { showingTracks } = source;
     if (showingTracks.length > 0) {
       if (this.lastActiveTrack && showingTracks.includes(this.lastActiveTrack)) {
         const items = readTrackOrderedCues(this.lastActiveTrack);
@@ -387,14 +401,10 @@ export class VideoSubtitleBridge {
       return [];
     }
 
-    if (!areHostCaptionsEnabled(this.video)) {
-      return [];
-    }
-
     if (
       this.lastActiveTrack &&
       this.lastActiveTrack.mode === "hidden" &&
-      isSubtitleTrackKind(this.lastActiveTrack)
+      Array.from(tracks).includes(this.lastActiveTrack)
     ) {
       const items = readTrackOrderedCues(this.lastActiveTrack);
       if (items.length > 0) return items;
@@ -515,7 +525,22 @@ export class VideoSubtitleBridge {
     return readDomCaptionText(this.video);
   }
 
-  private readCurrentCue(): LiveSubtitleCue | null {
+  // Cached cues are useful for seeking, but cannot tell us whether CC is on.
+  // Read the same live signals for rendering and for key presses between frames.
+  private readHostCaptionSource(): HostCaptionSource | null {
+    const hostEnabled = areHostCaptionsEnabled(this.video);
+    if (hostEnabled === false) return null;
+    const showingTracks = collectSubtitleTracksByMode(this.video.textTracks, "showing");
+    const knownDomText = this.readKnownDomCaptionText();
+    return {
+      showingTracks,
+      knownDomText,
+      enabled: hostEnabled === true || showingTracks.length > 0 || !!knownDomText,
+      domSeekGap: this.video.seeking && !this.lastActiveTrack && this.observedDomCues.length > 0,
+    };
+  }
+
+  private readCurrentCue(source: HostCaptionSource | null): LiveSubtitleCue | null {
     if (this.localCues) {
       const t = this.video.currentTime;
       for (let i = this.localCues.length - 1; i >= 0; i -= 1) {
@@ -535,14 +560,14 @@ export class VideoSubtitleBridge {
       return null;
     }
 
+    if (!source) return null;
     const tracks = this.video.textTracks;
-    const knownDomText = this.readKnownDomCaptionText();
+    const { showingTracks, knownDomText } = source;
 
     // Priority 1: native "showing" track(s).
     // Once any subtitle track is in native "showing" mode, never fall through to
     // "hidden" tracks during gaps between cues (otherwise another language track
     // kept in mode="hidden" flashes whenever the selected cue ends earlier).
-    const showingTracks = collectSubtitleTracksByMode(tracks, "showing");
     if (showingTracks.length > 0) {
       this.hasSeenShowingTrack = true;
 
@@ -592,9 +617,7 @@ export class VideoSubtitleBridge {
       }
     } else {
       // Priority 2: "hidden" tracks rendered by custom players (Plyr, Alloha, Video.js, etc.)
-      const allowHidden = areHostCaptionsEnabled(this.video);
-
-      if (allowHidden) {
+      if (tracks.length > 0) {
         const hiddenMatches = collectHiddenTrackMatches(tracks);
         if (hiddenMatches.length > 0) {
           if (knownDomText) {
@@ -632,13 +655,14 @@ export class VideoSubtitleBridge {
             return null;
           }
 
-          // Only accept an unconfirmed hidden track when no conflicting DOM text exists,
+          // Only accept a hidden track without DOM text when CC is explicitly on,
           // the player hasn't been observed using DOM captions or native "showing" tracks,
           // and there is strictly one subtitle track in total (preventing cross-language
           // flashes when another hidden language track still has an active cue during a gap).
           const subtitleTracks = collectSubtitleTracks(tracks);
           const soleMatch = hiddenMatches.length === 1 ? hiddenMatches[0] : null;
           if (
+            source.enabled &&
             soleMatch &&
             !knownDomText &&
             !this.hasObservedDomCaptions &&
@@ -685,16 +709,21 @@ export class VideoSubtitleBridge {
     return null;
   }
 
-  private emitCurrentCue(): void {
-    const cue = this.readCurrentCue();
+  private emitCurrentCue(newListener?: CueListener): void {
+    const source = this.localCues ? null : this.readHostCaptionSource();
+    const cue = this.readCurrentCue(source);
+    const enabled = !!this.localCues || !!cue || !!source?.enabled || !!source?.domSeekGap;
     const key = cue
       ? `${cue.startTime ?? ""}::${cue.text}::${cue.surroundingContext}`
-      : "";
-    if (key === this.lastEmittedKey) return;
+      : enabled ? "gap" : "off";
+    if (key === this.lastEmittedKey) {
+      newListener?.(cue, enabled);
+      return;
+    }
     this.lastEmittedKey = key;
 
     for (const listener of this.listeners) {
-      listener(cue);
+      listener(cue, enabled);
     }
   }
 }

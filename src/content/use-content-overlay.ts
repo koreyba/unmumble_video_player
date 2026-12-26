@@ -10,13 +10,11 @@ import {
   buildSurroundingContext,
   extractSentenceFromText,
   sliceCueContextWindow,
-  type ContextCueItem,
 } from "../domain/subtitles/context-window";
 import {
   findNextCueTarget,
   findPreviousCueTarget,
   findRepeatCueTarget,
-  type CueNavigationTarget,
 } from "../domain/subtitles/cue-navigation";
 import { collapseSubtitleContext, sanitizeSubtitleText } from "../domain/subtitles/sanitize";
 import {
@@ -106,6 +104,8 @@ interface CheckedTranslation {
 }
 
 type PendingCheck = Promise<CheckedTranslation | null>;
+
+const SEEK_TOLERANCE_SECONDS = 0.6;
 
 const PLAYER_CONTROL_SELECTOR =
   'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menuitem"], .plyr__controls, .vjs-control-bar, .ytp-chrome-bottom, .ytp-chrome-top, .ytp-popup';
@@ -305,14 +305,14 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     };
   }, [video.ownerDocument, clearSelection, frameHosts]);
 
-  // Subscribe to live cues & toggle native ::cue suppression cleanly.
-  // While a phrase-navigation seek is settling, ignore transient null cues so the
-  // subtitle frame and prev/next buttons never flicker or disappear mid-stepping.
+  // Hold the preview through a seek gap, but clear it immediately when CC turns off.
   useEffect(() => {
-    const unsubscribe = bridge.subscribe((next) => {
+    let inGap = false;
+    const unsubscribe = bridge.subscribe((next, captionsEnabled = true) => {
+      inGap = next === null;
       if (next === null) {
         const nav = navStateRef.current;
-        if (nav && Date.now() < nav.holdUntil) {
+        if (captionsEnabled && nav && Date.now() < nav.holdUntil) {
           return;
         }
         navStateRef.current = null;
@@ -321,15 +321,27 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         if (
           nav &&
           next.startTime !== null &&
-          Math.abs(next.startTime - nav.seekTime) > 0.6
+          Math.abs(next.startTime - nav.seekTime) > SEEK_TOLERANCE_SECONDS
         ) {
           navStateRef.current = null;
         }
       }
       setLiveCue(next);
     });
-    return unsubscribe;
-  }, [bridge]);
+    const handleSeeking = () => {
+      const nav = navStateRef.current;
+      if (nav && Math.abs(video.currentTime - nav.seekTime) > SEEK_TOLERANCE_SECONDS) {
+        navStateRef.current = null;
+        // Moving between two silent gaps may produce no new cue event.
+        if (inGap) setLiveCue(null);
+      }
+    };
+    video.addEventListener("seeking", handleSeeking);
+    return () => {
+      video.removeEventListener("seeking", handleSeeking);
+      unsubscribe();
+    };
+  }, [bridge, video]);
 
   useEffect(() => {
     setNativeCueSuppressed(video.ownerDocument, isActiveOnSite);
@@ -946,82 +958,47 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     [],
   );
 
-  const seekToCueTarget = useCallback(
-    (
-      targetSeconds: number,
-      navTarget?: { readonly cues: readonly ContextCueItem[]; readonly target: CueNavigationTarget },
-    ) => {
+  const navigateToCue = useCallback(
+    (findTarget: typeof findPreviousCueTarget): boolean => {
+      if (!subtitlesVisible) return false;
+      const nav = navStateRef.current;
+      const index = nav && Date.now() < nav.holdUntil ? nav.index : null;
+      const cues = bridge.getOrderedCues(index !== null);
+      if (cues.length === 0) {
+        navStateRef.current = null;
+        return false;
+      }
+      const target = findTarget(cues, video.currentTime, index);
+      if (!target) return false;
+
       clearSelection();
       didAutoPauseRef.current = false;
+      const surroundingContext =
+        buildSurroundingContext(cues, target.index, target.index) ||
+        collapseSubtitleContext(sanitizeSubtitleText(target.cue.text));
+      navStateRef.current = {
+        index: target.index,
+        seekTime: target.seekTime,
+        holdUntil: Date.now() + 2000,
+      };
+      setLiveCue({
+        text: target.cue.text,
+        surroundingContext,
+        startTime: target.cue.startTime,
+        contextWindow: sliceCueContextWindow(cues, target.index, target.index),
+      });
 
-      if (navTarget) {
-        const { cues, target } = navTarget;
-        const surroundingContext =
-          buildSurroundingContext(cues, target.index, target.index) ||
-          collapseSubtitleContext(sanitizeSubtitleText(target.cue.text));
-        navStateRef.current = {
-          index: target.index,
-          seekTime: target.seekTime,
-          holdUntil: Date.now() + 2000,
-        };
-        setLiveCue({
-          text: target.cue.text,
-          surroundingContext,
-          startTime: target.cue.startTime,
-          contextWindow: sliceCueContextWindow(cues, target.index, target.index),
-        });
-      }
-
-      video.currentTime = targetSeconds;
+      video.currentTime = target.seekTime;
       if (video.paused) {
         void video.play().catch(() => {});
       }
+      return true;
     },
-    [clearSelection, video],
+    [bridge, clearSelection, subtitlesVisible, video],
   );
 
-  const getActiveNavIndex = useCallback((): number | null => {
-    const nav = navStateRef.current;
-    if (!nav) return null;
-    if (Date.now() > nav.holdUntil) {
-      navStateRef.current = null;
-      return null;
-    }
-    return nav.index;
-  }, []);
-
-  const goToPreviousCue = useCallback((): boolean => {
-    const cues = bridge.getOrderedCues();
-    if (cues.length === 0) return false;
-    const target = findPreviousCueTarget(cues, video.currentTime, getActiveNavIndex());
-    if (!target) return false;
-    seekToCueTarget(target.seekTime, { cues, target });
-    return true;
-  }, [bridge, getActiveNavIndex, seekToCueTarget, video]);
-
-  const goToNextCue = useCallback((): boolean => {
-    const cues = bridge.getOrderedCues();
-    if (cues.length === 0) return false;
-    const target = findNextCueTarget(cues, video.currentTime, getActiveNavIndex());
-    if (!target) return false;
-    seekToCueTarget(target.seekTime, { cues, target });
-    return true;
-  }, [bridge, getActiveNavIndex, seekToCueTarget, video]);
-
-  const repeatCurrentCue = useCallback(() => {
-    const cues = bridge.getOrderedCues();
-    const target = findRepeatCueTarget(cues, video.currentTime);
-    if (target) {
-      seekToCueTarget(target.seekTime, { cues, target });
-      return;
-    }
-    const fallbackTime =
-      liveCueRef.current?.startTime !== null &&
-      liveCueRef.current?.startTime !== undefined
-        ? Math.max(0, liveCueRef.current.startTime - 0.04)
-        : Math.max(0, video.currentTime - 3);
-    seekToCueTarget(fallbackTime);
-  }, [bridge, seekToCueTarget, video]);
+  const goToPreviousCue = useCallback(() => navigateToCue(findPreviousCueTarget), [navigateToCue]);
+  const goToNextCue = useCallback(() => navigateToCue(findNextCueTarget), [navigateToCue]);
 
   // Global keyboard shortcuts:
   // ArrowLeft / ArrowRight = previous / next subtitle phrase (when subtitles are active)
@@ -1040,31 +1017,26 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         return;
       }
       if (isEditableTarget(event.composedPath()[0] ?? event.target)) return;
+      if (!["KeyS", "KeyR", "ArrowLeft", "ArrowRight"].includes(event.code)) return;
 
-      if (event.code === "ArrowLeft") {
-        if (goToPreviousCue()) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        }
-        return;
-      }
-
-      if (event.code === "ArrowRight") {
-        if (goToNextCue()) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        }
-        return;
-      }
+      // Some players mount a hidden ad video with its own overlay in the same frame.
+      if (video.clientWidth === 0 && doc.querySelectorAll("video").length > 1) return;
 
       if (event.code === "KeyS") {
         event.preventDefault();
         event.stopImmediatePropagation();
-        setSubtitlesVisible((prev) => !prev);
-      } else if (event.code === "KeyR") {
+        navStateRef.current = null;
+        if (!event.repeat) setSubtitlesVisible((prev) => !prev);
+        return;
+      }
+
+      const handled =
+        (event.code === "ArrowLeft" && goToPreviousCue()) ||
+        (event.code === "ArrowRight" && goToNextCue()) ||
+        (event.code === "KeyR" && navigateToCue(findRepeatCueTarget));
+      if (handled) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        repeatCurrentCue();
       }
     };
 
@@ -1107,7 +1079,8 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     goToPreviousCue,
     isActiveOnSite,
     lookup,
-    repeatCurrentCue,
+    navigateToCue,
+    subtitlesVisible,
     video,
   ]);
 
