@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/koreyba/unmumble_video_player/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **subtitles:** let players handle seeking when captions are off or hidden ([#12](https://github.com/koreyba/unmumble_video_player/issues/12)) ([ef28a9b](https://github.com/koreyba/unmumble_video_player/commit/ef28a9bfdbaaca053aff555a4511a30c1a928522))
+
 ## [0.4.0](https://github.com/koreyba/unmumble_video_player/compare/v0.3.0...v0.4.0) (2026-12-23)
 
 
