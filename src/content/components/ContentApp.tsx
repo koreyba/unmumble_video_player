@@ -81,20 +81,8 @@ export function ContentApp({ bridge }: ContentAppProps) {
       {overlay.lookup ? (
         <LookupPopover
           lookup={overlay.lookup}
-          onClose={() => {
-            overlay.dismissLookup();
-          }}
-          onRetryTranslation={overlay.retryTranslation}
-          onTranslateLine={() => {
-            void overlay.translateFullLine();
-          }}
-          onChangeTranslation={overlay.updateTranslationDraft}
-          onSaveToUnmumble={() => {
-            void overlay.saveToUnmumble();
-          }}
-          onOpenUnmumbleLogin={() => {
-            void overlay.openUnmumbleLogin();
-          }}
+          onClose={() => overlay.dismissLookup()}
+          {...overlay.popoverActions}
         />
       ) : null}
     </>

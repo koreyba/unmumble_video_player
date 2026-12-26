@@ -4,6 +4,7 @@ import { STORAGE_KEYS } from "../background/storage";
 import type { ContextCueItem } from "../domain/subtitles/context-window";
 import type { ExtensionRequest } from "../shared/messages";
 import { ContentApp } from "./components/ContentApp";
+import { createPageLookupMount } from "./shadow-mount";
 import { type CueListener, type LiveSubtitleCue, VideoSubtitleBridge } from "./video-subtitle-bridge";
 
 function installChromeMock(signedIn = true) {
@@ -723,10 +724,14 @@ describe("ContentApp phrase navigation stability", () => {
       container.querySelector(".um-translation-backdrop .um-context-match")?.textContent,
     ).toBe("свалить прямо сейчас.");
 
-    // 3. Editing the translation clears the stale highlight immediately
-    fireEvent.change(getByLabelText("Editable translation"), {
+    // 3. Clearing a stale highlight must keep the same focused editor.
+    const editor = getByLabelText("Editable translation");
+    editor.focus();
+    fireEvent.change(editor, {
       target: { value: "Я сказал ему, что пора валить." },
     });
+    expect(getByLabelText("Editable translation")).toBe(editor);
+    expect(document.activeElement).toBe(editor);
     expect(container.querySelector(".um-translation-backdrop")).toBeNull();
     expect(container.querySelector(".um-context-match")).toBeNull();
 
@@ -867,7 +872,7 @@ const input = "Editable translation";
 const savedReply = { ok: true, data: { match: "saved" } };
 const noneReply = { ok: true, data: { match: "none" } };
 const errorReply = { ok: false, error: { code: "network", message: "Temporary glitch" } };
-const translated = { ok: true, data: { translation: "свалить" } };
+const translated = { ok: true, data: { translation: "свалить", accountId: "u1" } };
 const signedOut = { ok: false, error: { code: "unauthorized", message: "Session expired" } };
 
 async function renderLookup(overrides: {
@@ -930,6 +935,20 @@ async function renderLookup(overrides: {
 
 describe("translation-aware saves", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("offers Undo for a new subtitle save and a passive check when reopened", async () => {
+    const ui = await renderLookup({ save: () => ({
+      ok: true, data: { status: "added", phraseId: "p", updatedAt: "t", translation: "свалить" },
+    }) });
+    await ui.click(save);
+    expect(ui.getByLabelText("Undo save to Unmumble").textContent).toBe("Undo");
+    ui.check.mockReturnValueOnce(savedReply);
+    await ui.select(1);
+    expect(ui.queryByLabelText("Undo save to Unmumble")).toBeNull();
+    expect(ui.getByLabelText(saved).hasAttribute("disabled")).toBe(true);
+    await ui.click(saved);
+    expect(ui.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "UNMUMBLE_UNDO_SAVE" }));
+  });
 
   it("uses the contextual translation for lookup and the entire stitched sentence for saving", async () => {
     const translation = pendingReply();
@@ -1075,6 +1094,23 @@ describe("translation-aware saves", () => {
     ui.container.appendChild(host);
     expect(fireEvent.keyDown(editor, { code: "KeyR", composed: true })).toBe(true);
     expect(ui.getByLabelText(input)).toBeTruthy();
+  });
+
+  it("leaves typing and clicks inside a closed page popover to its own editor", async () => {
+    const ui = await renderLookup();
+    const page = createPageLookupMount();
+    try {
+      const editor = document.createElement("textarea");
+      page.mountPoint.append(editor);
+      fireEvent.pointerDown(editor, { composed: true });
+      for (const code of ["KeyR", "KeyS", "ArrowRight"]) {
+        expect(fireEvent.keyDown(editor, { code, composed: true })).toBe(true);
+      }
+      expect(ui.getByLabelText(input)).toBeTruthy();
+      expect(ui.getByLabelText("Next phrase")).toBeTruthy();
+    } finally {
+      page.destroy();
+    }
   });
 
   it("disables saving an empty draft without fetching an unwanted replacement", async () => {

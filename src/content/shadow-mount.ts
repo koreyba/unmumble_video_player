@@ -95,19 +95,15 @@ function isInsideSubtitleSurface(event: Event): boolean {
   return false;
 }
 
-export function createShadowOverlayMount(video: HTMLVideoElement): ShadowMountHandle {
-  const doc = video.ownerDocument;
-  const win = doc.defaultView ?? window;
+const PAGE_HOST_ATTR = "data-unmumble-page-lookup";
 
+export function isPageLookupTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.hasAttribute(PAGE_HOST_ATTR);
+}
+
+function createShadowSurface(doc: Document, mode: ShadowRootMode) {
   const hostElement = doc.createElement("div");
-  hostElement.setAttribute(HOST_ATTR, "true");
-  hostElement.style.position = "absolute";
-  hostElement.style.inset = "0";
-  hostElement.style.pointerEvents = "none";
-  hostElement.style.zIndex = "2147483640";
-  hostElement.style.overflow = "visible";
-
-  const shadowRoot = hostElement.attachShadow({ mode: "open" });
+  const shadowRoot = hostElement.attachShadow({ mode });
 
   const styleEl = doc.createElement("style");
   styleEl.textContent = OVERLAY_CSS;
@@ -125,6 +121,37 @@ export function createShadowOverlayMount(video: HTMLVideoElement): ShadowMountHa
   for (const type of BUBBLE_BLOCKED_EVENTS) {
     hostElement.addEventListener(type, stopAtHost);
   }
+
+  const destroy = () => {
+    for (const type of BUBBLE_BLOCKED_EVENTS) {
+      hostElement.removeEventListener(type, stopAtHost);
+    }
+    hostElement.remove();
+  };
+  return { hostElement, shadowRoot, mountPoint, destroy };
+}
+
+export function createPageLookupMount() {
+  const surface = createShadowSurface(document, "closed");
+  const host = surface.hostElement;
+  host.setAttribute(PAGE_HOST_ATTR, "");
+  host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+  (document.fullscreenElement ?? document.documentElement).appendChild(host);
+  return surface;
+}
+
+export function createShadowOverlayMount(video: HTMLVideoElement): ShadowMountHandle {
+  const doc = video.ownerDocument;
+  const win = doc.defaultView ?? window;
+
+  const surface = createShadowSurface(doc, "open");
+  const { hostElement } = surface;
+  hostElement.setAttribute(HOST_ATTR, "true");
+  hostElement.style.position = "absolute";
+  hostElement.style.inset = "0";
+  hostElement.style.pointerEvents = "none";
+  hostElement.style.zIndex = "2147483640";
+  hostElement.style.overflow = "visible";
 
   // Also intercept legacy mouse/touch drag events in window capture phase before host player
   // capture listeners can trigger horizontal drag-to-seek when selecting subtitle phrases.
@@ -153,14 +180,11 @@ export function createShadowOverlayMount(video: HTMLVideoElement): ShadowMountHa
 
   const destroy = () => {
     doc.removeEventListener("fullscreenchange", syncParent);
-    for (const type of BUBBLE_BLOCKED_EVENTS) {
-      hostElement.removeEventListener(type, stopAtHost);
-    }
     for (const type of CAPTURE_BLOCKED_ON_SUBTITLES) {
       win.removeEventListener(type, stopCaptureOnSubtitles, true);
     }
-    hostElement.remove();
+    surface.destroy();
   };
 
-  return { hostElement, shadowRoot, mountPoint, syncParent, destroy };
+  return { ...surface, syncParent, destroy };
 }

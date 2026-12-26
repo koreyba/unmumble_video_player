@@ -46,7 +46,7 @@ export async function routeExtensionMessage(
             ok: false,
             error: {
               code: "unauthorized",
-              message: "Sign in to Unmumble to translate subtitles.",
+              message: "Sign in to Unmumble to translate text.",
             },
           };
         }
@@ -60,14 +60,14 @@ export async function routeExtensionMessage(
             targetLanguage,
             highlightSpan: request.highlightSpan,
           });
-          return { ok: true, data: result };
+          return { ok: true, data: { ...result, accountId: user.id } };
         }
         const translation = await deps.unmumble.translate({
           text: request.text,
           context: request.context,
           targetLanguage,
         });
-        return { ok: true, data: { translation } };
+        return { ok: true, data: { translation, accountId: user.id } };
       }
 
       case "UNMUMBLE_STATUS": {
@@ -87,6 +87,11 @@ export async function routeExtensionMessage(
           context: request.context,
         });
         return { ok: true, data: saved };
+      }
+
+      case "UNMUMBLE_UNDO_SAVE": {
+        await deps.unmumble.undoSave(request.input);
+        return { ok: true, data: { done: true } };
       }
 
       case "UNMUMBLE_OPEN_LOGIN": {

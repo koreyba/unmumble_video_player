@@ -1,5 +1,7 @@
+import type { UndoSaveInput } from "../ports/vocabulary-provider";
 import type { TextHighlightRange } from "../domain/translation/segment-alignment";
 import type {
+  EmptyOkResponse,
   ExtensionRequest,
   ExtensionResponse,
   TranslateResponse,
@@ -75,6 +77,10 @@ export async function requestUnmumbleSave(
     translation,
     context,
   });
+}
+
+export async function requestUndoSave(input: UndoSaveInput): Promise<EmptyOkResponse> {
+  return sendMessage({ type: "UNMUMBLE_UNDO_SAVE", input });
 }
 
 export async function requestUnmumbleStatus(): Promise<UnmumbleStatusResponse> {

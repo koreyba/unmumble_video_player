@@ -1,4 +1,5 @@
 import type {
+  UndoSaveInput,
   SaveVocabularyInput,
   SaveVocabularyResult,
   UnmumbleTranslateInput,
@@ -44,6 +45,7 @@ interface CreatePhraseApiResponse {
   readonly id?: unknown;
   readonly translation?: unknown;
   readonly created?: unknown;
+  readonly updated_at?: unknown;
   readonly error?: unknown;
 }
 
@@ -152,11 +154,51 @@ export class UnmumbleClient implements VocabularyProvider {
       throw new UnmumbleClientError("upstream", "Unmumble did not confirm the save.");
     }
     return {
-      status: payload.created === false ? "existing" : "added",
+      status: payload.created === true ? "added" : "existing",
+      updatedAt: typeof payload.updated_at === "string" ? payload.updated_at : undefined,
       phraseId: payload.id,
       translation:
         typeof payload.translation === "string" ? payload.translation : pair.translation,
     };
+  }
+
+  async undoSave(input: UndoSaveInput): Promise<void> {
+    const { phraseId, accountId, updatedAt } = input;
+    if (!phraseId?.trim() || !accountId?.trim() || !updatedAt?.trim()) {
+      throw new UnmumbleClientError("validation", "Could not verify the new card.");
+    }
+
+    // Catalog IDs can be shared across accounts. Only undo this exact save.
+    const url = `${UNMUMBLE_ORIGIN}/api/phrases?id=${encodeURIComponent(phraseId)}`;
+    const data = await this.removalRequest(url, { method: "GET", cache: "no-store" });
+    const owner = data.user as { id?: unknown } | undefined;
+    const card = Array.isArray(data.phrases) && data.phrases.length === 1 ? data.phrases[0] : null;
+    const pair = phrasePair(input.text, input.translation);
+    if (
+      owner?.id !== accountId || card?.id !== phraseId || card.updated_at !== updatedAt ||
+      card.status !== "to_learn" || typeof card.text !== "string" ||
+      card.text.toLowerCase() !== pair.text.normalize("NFC").toLowerCase() ||
+      card.translation !== pair.translation
+    ) {
+      throw new UnmumbleClientError("validation", "The card or account changed. Check your Unmumble vocabulary.");
+    }
+
+    const deleted = await this.removalRequest(url, { method: "DELETE" });
+    if (deleted.ok !== true) {
+      throw new UnmumbleClientError("upstream", "Unmumble did not confirm removal. Reopen the translation to check.");
+    }
+  }
+
+  private async removalRequest(url: string, init: RequestInit): Promise<Record<string, unknown>> {
+    const response = await this.request(url, init);
+    if (response.status === 401 || response.status === 403) {
+      throw new UnmumbleClientError("unauthorized", "Sign in on unmumble.online to remove words.");
+    }
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok || !data || typeof data !== "object") {
+      throw new UnmumbleClientError("upstream", "Could not remove this translation. Check your Unmumble vocabulary.");
+    }
+    return data as Record<string, unknown>;
   }
 
   async translate(input: UnmumbleTranslateInput): Promise<string> {
@@ -184,7 +226,7 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in on unmumble.online to translate subtitles.",
+        "Sign in on unmumble.online to translate text.",
       );
     }
 

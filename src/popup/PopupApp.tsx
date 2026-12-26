@@ -133,7 +133,7 @@ export function PopupApp() {
 
         <section className="section auth-gate" aria-label="Sign in required">
           <p className="auth-gate-copy">
-            Sign in on unmumble.online to activate interactive subtitles, contextual
+            Sign in on unmumble.online to activate interactive subtitles, web text
             translation, and one-click vocabulary saving.
           </p>
           <div className="row">
@@ -174,7 +174,7 @@ export function PopupApp() {
           type="button"
           role="switch"
           aria-checked={preferences.enabled}
-          aria-label="Enable interactive subtitles"
+          aria-label="Enable Unmumble"
           className={`switch${preferences.enabled ? " switch--on" : ""}`}
           onClick={() => {
             void updatePreferences({ enabled: !preferences.enabled });
@@ -201,7 +201,7 @@ export function PopupApp() {
                 type="button"
                 role="switch"
                 aria-checked={isCurrentSiteEnabled}
-                aria-label={`Enable subtitles on ${currentHost}`}
+                aria-label={`Enable Unmumble on ${currentHost}`}
                 className={`switch${isCurrentSiteEnabled ? " switch--on" : ""}`}
                 onClick={() => {
                   void updatePreferences({

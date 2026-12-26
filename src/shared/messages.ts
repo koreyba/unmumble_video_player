@@ -4,6 +4,7 @@ import type {
 } from "../domain/settings/preferences";
 import type { TextHighlightRange } from "../domain/translation/segment-alignment";
 import type {
+  UndoSaveInput,
   SaveVocabularyResult,
   UnmumbleUser,
   VocabularySearchMatch,
@@ -44,6 +45,10 @@ export type ExtensionRequest =
       readonly context: string;
     }
   | {
+      readonly type: "UNMUMBLE_UNDO_SAVE";
+      readonly input: UndoSaveInput;
+    }
+  | {
       readonly type: "UNMUMBLE_OPEN_LOGIN";
     }
   | {
@@ -72,6 +77,7 @@ export type ExtensionResponse<T> =
   | { readonly ok: false; readonly error: ExtensionErrorPayload };
 
 export type TranslateResponse = ExtensionResponse<{
+  readonly accountId: string;
   readonly translation: string;
   readonly highlightRanges?: readonly TextHighlightRange[];
 }>;
@@ -82,3 +88,11 @@ export type UnmumbleLookupResponse = ExtensionResponse<{
 export type UnmumbleSaveResponse = ExtensionResponse<SaveVocabularyResult>;
 export type SettingsStateResponse = ExtensionResponse<SettingsStatePayload>;
 export type EmptyOkResponse = ExtensionResponse<{ readonly done: true }>;
+
+// Worker → the single content frame that owns the browser selection.
+export interface PageSelectionRequest {
+  readonly type: "TRANSLATE_PAGE_SELECTION";
+  readonly text: string;
+  readonly pageHost: string;
+  readonly documentUrl: string;
+}

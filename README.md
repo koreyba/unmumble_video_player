@@ -1,6 +1,15 @@
 # Unmumble — Translate Subtitles as You Watch (Chrome Extension MV3)
 
-A Manifest V3 Chrome extension for learning languages from HTML5 web videos with instant contextual DeepL translation and one-click saving to [unmumble.online](https://unmumble.online).
+A Manifest V3 Chrome extension for learning English from web pages and HTML5 videos with DeepL translation and one-click saving to [unmumble.online](https://unmumble.online).
+
+## Translate web text
+
+Select English text on an HTTP or HTTPS page, right-click and choose **Translate with Unmumble**. The subtitle translation popover opens next to the selection, even on pages without video. Edit the translation or save it to your vocabulary. Click outside or press Escape to close.
+
+- The extension sends only the selected text for page translation, after the menu click. It uses your usual target language, account and optional DeepL key. It sends no surrounding page text or page URL to either service.
+- Longer selections are translated in chunks of up to 500 characters. A vocabulary card accepts up to 240 characters of source text and 1,000 characters of translation.
+- Both the global switch and **This site** apply. The browser menu item may still appear on a disabled site, but clicking it starts no translation. Embedded web frames respect the top-level site switch too.
+- Requires site access and a selectable text layer. Browser UI, local files, store pages, the built-in PDF viewer and image OCR are outside this feature. Reload open pages after installing or updating the extension.
 
 ## Features
 
@@ -14,13 +23,14 @@ A Manifest V3 Chrome extension for learning languages from HTML5 web videos with
 
 ## How saved translations work
 
-When you select a term, the extension sends it and its suggested translation to `POST /api/phrases/lookup`. It rechecks edited translations after a short pause. These checks also run if you use your own DeepL key. Unmumble returns only the match status.
+When you request a translation that fits a vocabulary card, the extension sends the term and its suggested translation to `POST /api/phrases/lookup`. It rechecks edited translations after a short pause. These checks also run if you use your own DeepL key. Unmumble returns only the match status.
 
-- A checkmark means you already saved that translation, including a match with one of your comma-separated alternatives.
+- When you add a new card, the green checkmark includes **Undo**. Hover or focus to see a trash icon. Click once to undo the save. After **Removed** appears, you can save again.
+- Undo is available only in the same popover, until you close it, select different text or edit the translation. A plain checkmark indicates an existing match, including one of your comma-separated alternatives. It is inactive.
 - A partial match offers **Save separately in Unmumble**.
 - A new meaning has its own **Save to Unmumble** button, even if you saved the same English word before.
 
-Saving includes the current subtitle sentence. If you click Save while the translation is loading, the extension waits for the translation and the vocabulary check.
+Subtitle saves include the current sentence. Page saves include just the selected term and the translation. If you click Save while the translation is loading, the extension waits for the translation and the vocabulary check.
 
 ## Install in Chrome (Unpacked)
 

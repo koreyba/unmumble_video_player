@@ -464,6 +464,25 @@ export const OVERLAY_CSS = `
   cursor: default;
 }
 
+@keyframes um-pop-in-below {
+  from { opacity: 0; transform: translate(-50%, 8px) scale(0.98); }
+  to { opacity: 1; transform: translate(-50%, 14px); }
+}
+
+.um-popover--below {
+  transform: translate(-50%, 14px);
+  animation-name: um-pop-in-below;
+}
+
+.um-popover--page {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.um-popover--page > * {
+  flex-shrink: 0;
+}
+
 .um-popover-head {
   display: flex;
   align-items: flex-start;
@@ -770,7 +789,7 @@ export const OVERLAY_CSS = `
     border-color 150ms var(--um-ease);
 }
 
-.um-icon-save:hover:not(:disabled) {
+.um-icon-save:not(.um-icon-save--saved):hover:not(:disabled) {
   background: var(--um-cta-hover);
   border-color: var(--um-accent-ink);
   transform: scale(1.03);
@@ -780,7 +799,7 @@ export const OVERLAY_CSS = `
   transform: scale(0.96);
 }
 
-.um-icon-save--saving {
+.um-icon-save--pending {
   opacity: 0.65;
   cursor: progress;
 }
@@ -789,7 +808,33 @@ export const OVERLAY_CSS = `
   border-color: rgba(134, 201, 151, 0.45);
   background: rgba(134, 201, 151, 0.16);
   color: var(--um-success);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.um-icon-save--saved:disabled {
   cursor: default;
+}
+
+.um-icon-save--remove {
+  border-color: rgba(255, 136, 118, 0.6);
+  background: rgba(211, 58, 42, 0.2);
+  color: var(--um-accent-ink);
+}
+
+.um-vocabulary-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.um-card-feedback {
+  font-size: 13px;
+  color: var(--um-quiet);
+}
+
+.um-card-feedback:empty {
+  display: none;
 }
 
 .um-btn-primary:hover:not(:disabled) {

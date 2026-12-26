@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OVERLAY_CSS } from "../overlay-styles";
-import type { ActiveLookupState } from "../use-content-overlay";
+import type { ActiveLookupState } from "../use-lookup";
 import { LookupPopover } from "./LookupPopover";
 
 class MockUtterance {
@@ -67,6 +67,46 @@ function installSpeechMock() {
   return { spoken, speak, cancel, getVoices };
 }
 
+describe("LookupPopover translation editor", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function editor(mode: "page" | "selection") {
+    return (
+      <LookupPopover
+        lookup={makeLookup({ mode, term: "representing", translation: "представляющий" })}
+        onClose={vi.fn()}
+        onRetryTranslation={vi.fn()}
+        onTranslateLine={vi.fn()}
+        onChangeTranslation={vi.fn()}
+        onToggleVocabulary={vi.fn()}
+        onOpenUnmumbleLogin={vi.fn()}
+      />
+    );
+  }
+
+  it.each(["page", "selection"] as const)("uses native sizing without a nested scrollbar for %s", (mode) => {
+    vi.stubGlobal("CSS", { supports: () => true });
+    const view = render(<><style>{OVERLAY_CSS}</style>{editor(mode)}</>);
+    const field = view.getByLabelText("Editable translation");
+    expect(field.style.height).toBe("");
+    const style = getComputedStyle(field);
+    expect(style.overflow).toBe("hidden");
+    expect(["", "none"]).toContain(style.maxHeight);
+  });
+
+  it("includes borders when the browser needs a manual height", () => {
+    vi.stubGlobal("CSS", { supports: () => false });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(38);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(36);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(37);
+    const view = render(editor("page"));
+    expect(view.getByLabelText("Editable translation").style.height).toBe("39px");
+  });
+});
+
 describe("LookupPopover pronunciation button", () => {
   const originalSpeechSynthesis = Object.getOwnPropertyDescriptor(
     window,
@@ -101,7 +141,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -143,7 +183,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -159,7 +199,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -186,7 +226,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -205,7 +245,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -228,7 +268,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={onChangeTranslation}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -269,7 +309,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -302,7 +342,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={onRetryTranslation}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -325,7 +365,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );
@@ -359,7 +399,7 @@ describe("LookupPopover pronunciation button", () => {
         onRetryTranslation={vi.fn()}
         onTranslateLine={vi.fn()}
         onChangeTranslation={vi.fn()}
-        onSaveToUnmumble={vi.fn()}
+        onToggleVocabulary={vi.fn()}
         onOpenUnmumbleLogin={vi.fn()}
       />,
     );

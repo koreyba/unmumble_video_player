@@ -89,6 +89,24 @@ export function SavedCheckIcon({ size = 18 }: { readonly size?: number }) {
   );
 }
 
+export function RemoveCardIcon({ size = 18 }: { readonly size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7" />
+    </svg>
+  );
+}
+
 /** Speaker / pronunciation icon for voicing the selected subtitle word or phrase */
 export function SpeakerIcon({ size = 16 }: { readonly size?: number }) {
   return (
