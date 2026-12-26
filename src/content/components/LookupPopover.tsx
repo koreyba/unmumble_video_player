@@ -15,7 +15,7 @@ import {
   warmUpSpeechVoices,
   type SpeechHandle,
 } from "../speech";
-import type { ActiveLookupState } from "../use-content-overlay";
+import type { ActiveLookupState } from "../use-lookup";
 
 export interface LookupPopoverProps {
   readonly lookup: ActiveLookupState;

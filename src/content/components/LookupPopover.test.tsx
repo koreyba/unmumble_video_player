@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OVERLAY_CSS } from "../overlay-styles";
-import type { ActiveLookupState } from "../use-content-overlay";
+import type { ActiveLookupState } from "../use-lookup";
 import { LookupPopover } from "./LookupPopover";
 
 class MockUtterance {

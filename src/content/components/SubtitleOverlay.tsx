@@ -14,7 +14,7 @@ import {
 import type { TokenizedSubtitleCue } from "../../domain/subtitles/tokenize";
 import { TranslateLineIcon } from "../../shared/BrandIcons";
 import { FEATURE_FLAGS } from "../../shared/feature-flags";
-import type { ActiveLookupState, SelectionAnchor } from "../use-content-overlay";
+import type { ActiveLookupState, SelectionAnchor } from "../use-lookup";
 
 export interface SubtitleLayoutPatch {
   readonly subtitleBottomPercent?: number;
