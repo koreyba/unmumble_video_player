@@ -103,13 +103,13 @@ export function LookupPopover({
 
   useEffect(() => {
     const el = translationTextareaRef.current;
-    if (!el) return;
-    if (hasTranslationHighlight) {
-      el.style.height = "";
-      return;
+    if (!el || globalThis.CSS?.supports?.("field-sizing", "content")) return;
+    // Older Chromium needs an explicit border-box height. scrollHeight excludes borders.
+    el.style.height = "";
+    if (!hasTranslationHighlight) {
+      const borderHeight = el.offsetHeight - el.clientHeight;
+      el.style.height = `${el.scrollHeight + borderHeight}px`;
     }
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
   }, [hasTranslationHighlight, lookup.translation, lookup.translationStatus]);
 
   useEffect(() => {
@@ -236,37 +236,20 @@ export function LookupPopover({
       ) : null}
 
       {lookup.translationStatus === "ready" || lookup.translation.length > 0 ? (
-        hasTranslationHighlight ? (
-          <div
-            className="um-translation-field"
-            title="Highlighted part matches the on-screen subtitle"
-          >
+        <div
+          className={hasTranslationHighlight ? "um-translation-field" : undefined}
+          title={hasTranslationHighlight ? "Highlighted part matches the on-screen subtitle" : undefined}
+        >
+          {hasTranslationHighlight ? (
             <div className="um-translation-backdrop" aria-hidden="true">
               {renderHighlightedText(lookup.translation, lookup.translationHighlight)}
               {lookup.translation.endsWith("\n") ? "\u200b" : null}
             </div>
-            <textarea
-              ref={translationTextareaRef}
-              rows={1}
-              className="um-translation-input um-translation-input--layered"
-              aria-label="Editable translation"
-              readOnly={lookup.unmumbleStatus === "saving"}
-              value={lookup.translation}
-              onChange={(event) => onChangeTranslation(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                }
-              }}
-              placeholder="Translation"
-            />
-          </div>
-        ) : (
+          ) : null}
           <textarea
             ref={translationTextareaRef}
             rows={1}
-            className="um-translation-input"
+            className={`um-translation-input${hasTranslationHighlight ? " um-translation-input--layered" : ""}`}
             aria-label="Editable translation"
             readOnly={lookup.unmumbleStatus === "saving"}
             value={lookup.translation}
@@ -279,7 +262,7 @@ export function LookupPopover({
             }}
             placeholder="Translation"
           />
-        )
+        </div>
       ) : null}
 
       {lookup.lineTranslationStatus === "loading" ? (

@@ -483,16 +483,6 @@ export const OVERLAY_CSS = `
   flex-shrink: 0;
 }
 
-.um-popover--page .um-term {
-  max-height: 20vh;
-  overflow: auto;
-}
-
-.um-popover--page .um-translation-input {
-  max-height: 36vh;
-  overflow: auto;
-}
-
 .um-popover-head {
   display: flex;
   align-items: flex-start;

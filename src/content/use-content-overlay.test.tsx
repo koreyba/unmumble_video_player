@@ -724,10 +724,14 @@ describe("ContentApp phrase navigation stability", () => {
       container.querySelector(".um-translation-backdrop .um-context-match")?.textContent,
     ).toBe("свалить прямо сейчас.");
 
-    // 3. Editing the translation clears the stale highlight immediately
-    fireEvent.change(getByLabelText("Editable translation"), {
+    // 3. Clearing a stale highlight must keep the same focused editor.
+    const editor = getByLabelText("Editable translation");
+    editor.focus();
+    fireEvent.change(editor, {
       target: { value: "Я сказал ему, что пора валить." },
     });
+    expect(getByLabelText("Editable translation")).toBe(editor);
+    expect(document.activeElement).toBe(editor);
     expect(container.querySelector(".um-translation-backdrop")).toBeNull();
     expect(container.querySelector(".um-context-match")).toBeNull();
 
