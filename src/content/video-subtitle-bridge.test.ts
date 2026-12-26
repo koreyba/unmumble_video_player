@@ -145,7 +145,84 @@ describe("video-subtitle-bridge helpers", () => {
   });
 });
 
-describe("Plyr / second-player bridge integration", () => {
+describe("player caption bridge integration", () => {
+  it("does not use a hidden track alone as evidence that subtitles are enabled", () => {
+    const video = document.createElement("video");
+    document.body.appendChild(video);
+    const cue = { text: "Cached line", startTime: 10, endTime: 14 };
+    attachFakeTracks(video, [{
+      mode: "hidden",
+      kind: "subtitles",
+      activeCues: [cue] as unknown as TextTrackCueList,
+      cues: [cue] as unknown as TextTrackCueList,
+    }]);
+    const bridge = new VideoSubtitleBridge(video);
+    const listener = vi.fn();
+    bridge.subscribe(listener);
+    expect(listener.mock.calls[0]?.[0]).toBeNull();
+    expect(bridge.getOrderedCues()).toEqual([]);
+    bridge.destroy();
+  });
+
+  it("respects the CC switch over stale text or showing tracks, without disabling a local file", () => {
+    document.body.innerHTML = `
+      <div class="html5-video-player">
+        <video></video>
+        <button class="ytp-subtitles-button" aria-pressed="false"></button>
+        <div class="ytp-caption-window-container"><span class="captions-text">Stale</span></div>
+      </div>
+    `;
+    const video = document.querySelector("video");
+    if (!video) throw new Error("Missing video");
+    const cue = { text: "Stale", startTime: 0, endTime: 2 };
+    attachFakeTracks(video, [{
+      kind: "subtitles",
+      mode: "showing",
+      activeCues: [cue] as unknown as TextTrackCueList,
+      cues: [cue] as unknown as TextTrackCueList,
+    }]);
+    const bridge = new VideoSubtitleBridge(video);
+    const seen: Array<string | null> = [];
+    bridge.subscribe((item) => seen.push(item?.text ?? null));
+    expect(seen).toEqual([null]);
+    expect(bridge.getOrderedCues()).toEqual([]);
+    const local = [{ ...cue, text: "Local" }];
+    bridge.setLocalCues(local);
+    expect(bridge.getOrderedCues()).toEqual(local);
+    bridge.setLocalCues(null);
+    expect(seen).toEqual([null, "Local", null]);
+    bridge.destroy();
+  });
+
+  it.each([
+    ["video-js", "vjs-text-track-display", "vjs-text-track-cue"],
+    ["html5-video-player", "ytp-caption-window-container", "captions-text"],
+  ])(
+    "does not seek through the history of hidden or removed %s captions",
+    (root, container, line) => {
+      document.body.innerHTML = `
+        <div class="${root}">
+          <video></video>
+          <div class="${container}"><span class="${line}">Line</span></div>
+        </div>
+      `;
+      const video = document.querySelector("video");
+      const captions = document.querySelector<HTMLElement>(`.${container}`);
+      if (!video || !captions) throw new Error("Missing video or captions");
+      attachFakeTracks(video, []);
+      const bridge = new VideoSubtitleBridge(video);
+      bridge.subscribe(vi.fn());
+      expect(bridge.getOrderedCues()).toHaveLength(1);
+      captions.hidden = true;
+      expect(bridge.getOrderedCues()).toEqual([]);
+      captions.hidden = false;
+      expect(bridge.getOrderedCues()).toHaveLength(1);
+      captions.remove();
+      expect(bridge.getOrderedCues()).toEqual([]);
+      bridge.destroy();
+    },
+  );
+
   it("resolves .plyr root, respects plyr--captions-active, reads hidden cues, and provides ordered cues for navigation", () => {
     document.body.innerHTML = `
       <div class="plyr plyr--full-ui plyr--video plyr--captions-active">
@@ -394,6 +471,8 @@ describe("Plyr / second-player bridge integration", () => {
       "Twenty-six across is MCM.",
       "That's Roman numerals.",
     ]);
+    subEl.textContent = "";
+    expect(bridge.getOrderedCues()).toEqual([]);
 
     bridge.destroy();
   });
@@ -646,6 +725,7 @@ describe("Plyr / second-player bridge integration", () => {
     const gapSeen: Array<string | null> = [];
     bridge.subscribe((cue) => gapSeen.push(cue?.text ?? null));
     expect(gapSeen).toEqual([null]);
+    expect(bridge.getOrderedCues()).toEqual([]);
 
     bridge.destroy();
   });

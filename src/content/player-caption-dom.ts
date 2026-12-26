@@ -11,6 +11,7 @@ const DOM_CAPTION_SELECTORS: readonly string[] = [
   '[id^="pjs_"][id$="_subtitle"]',
   ".plyr__captions .plyr__caption",
   ".plyr__caption",
+  ".allplay__caption",
   ".vjs-text-track-cue",
 ];
 
@@ -85,20 +86,27 @@ export function resolveCaptionSearchRoot(video: HTMLVideoElement): HTMLElement |
 }
 
 /**
- * Returns false when the host player explicitly indicates captions are turned OFF
- * (for example, Plyr keeps tracks in `mode = "hidden"` even after toggling captions off,
- * removing `.plyr--captions-active` from `.plyr`).
+ * A player can keep its tracks loaded and its last caption in the DOM after CC
+ * is turned off. null means there is no switch we can read for this video.
  */
-export function areHostCaptionsEnabled(video: HTMLVideoElement): boolean {
-  const plyrRoot = video.closest<HTMLElement>(".plyr");
-  if (!plyrRoot) return true;
-  if (plyrRoot.classList.contains("plyr--captions-active")) return true;
-
-  // Some Plyr forks populate `.plyr__caption` directly without toggling the class
+export function areHostCaptionsEnabled(video: HTMLVideoElement): boolean | null {
+  const root = video.closest(".plyr, .allplay, .html5-video-player");
+  if (!root) return null;
+  const pressed = root.querySelector(
+    '[data-plyr="captions"], [data-allplay="captions"], .ytp-subtitles-button',
+  )?.getAttribute("aria-pressed");
+  if (pressed === "true" || pressed === "false") return pressed === "true";
+  if (root.matches(".html5-video-player")) return null;
+  if (root.matches(".plyr--captions-active, .allplay--captions-active")) return true;
+  if (root.matches(".plyr--captions-enabled, .allplay--captions-enabled")) return false;
+  // Some Plyr forks populate captions directly without toggling the class.
   return readDomCaptionText(video).length > 0;
 }
 
 export function readElementLinesWithBreaks(element: HTMLElement): string {
+  // Our own suppression uses visibility and opacity. Ignore only captions
+  // removed from layout by the player itself.
+  if (element.closest("[hidden], .vjs-hidden")) return "";
   const parts: string[] = [];
 
   const walk = (node: Node) => {
@@ -114,7 +122,7 @@ export function readElementLinesWithBreaks(element: HTMLElement): string {
       parts.push("\n");
       return;
     }
-    if (IGNORED_TAGS.has(el.tagName)) return;
+    if (IGNORED_TAGS.has(el.tagName) || el.hidden || el.style?.display === "none") return;
 
     const isBlockSeparator =
       parts.length > 0 &&
