@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/koreyba/unmumble_video_player/compare/v0.5.0...v0.5.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **subtitles:** dismiss translations when the active subtitle changes ([#16](https://github.com/koreyba/unmumble_video_player/issues/16)) ([906e45f](https://github.com/koreyba/unmumble_video_player/commit/906e45faa75d28b3cac85a21f6f3b0b829d34d9d))
+
 ## [0.5.0](https://github.com/koreyba/unmumble_video_player/compare/v0.4.1...v0.5.0) (2026-12-26)
 
 
