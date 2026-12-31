@@ -15,7 +15,7 @@ Select English text on an HTTP or HTTPS page, right-click and choose **Translate
 
 - **Works Everywhere + Per-Site Toggle:** Active by default on all HTML5 video websites (including YouTube, Plyr, Video.js, PlayerJS, and embedded iframe players) with a one-click **This site** toggle and an **Enable all** reset in the popup.
 - **Interactive Subtitle Overlay:** Replaces duplicate native captions with crisp, hoverable word tokens directly over HTML5 `<video>` in both windowed and fullscreen modes.
-- **Words & Multi-Word Phrases:** Click a single word or drag / `Shift+click` across phrases (e.g. phrasal verbs and idioms) — playback auto-pauses and resumes cleanly on dismiss.
+- **Words & Multi-Word Phrases:** Click a word or drag / `Shift+click` across a phrase to pause and translate. Resume playback to keep the translation and highlight until the subtitle changes or disappears. Press `Escape` to dismiss the translation sooner.
 - **Contextual DeepL Translation:** Translates the selected word or phrase using the surrounding subtitle context (quality-optimized DeepL model, auto-routing Free `:fx` and Pro keys) plus optional full-line translation.
 - **Google / Unmumble One-Click Sync:** Uses your existing Google-authenticated session on `https://unmumble.online` to detect already-saved phrases and save new words with their video sentence context.
 - **Customizable Subtitles & Navigation:** Resize subtitle width from left/right edges, adjust font size (14–64px), backdrop opacity (0–100%), text color (white / yellow / black), and lock position with Freeze. Use `‹` / `›` or `←` / `→` to step between phrases, `R` to repeat, and `S` to hide or show subtitles. When subtitles are off or hidden, the player handles seeking as usual.

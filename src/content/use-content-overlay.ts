@@ -25,7 +25,7 @@ import {
 import { parseSubtitleFile } from "../domain/subtitles/vtt-parser";
 import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
 import { requestUnmumbleStatus } from "./messaging";
-import { isPageLookupTarget } from "./shadow-mount";
+import { isPageLookupTarget, resolveOverlayContainer } from "./shadow-mount";
 import { useLookup, type SelectionAnchor } from "./use-lookup";
 import {
   setNativeCueSuppressed,
@@ -242,6 +242,15 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   // Hold the preview through a seek gap, but clear it immediately when CC turns off.
   useEffect(() => {
     let inGap = false;
+    const showCue = (next: LiveSubtitleCue | null) => {
+      const current = liveCueRef.current;
+      // Context can refresh mid-line. Repeated lines can also share the same text.
+      if (current?.startTime !== next?.startTime || current?.text !== next?.text) {
+        clearSelection();
+        didAutoPauseRef.current = false;
+      }
+      setLiveCue(next);
+    };
     const unsubscribe = bridge.subscribe((next, captionsEnabled = true) => {
       inGap = next === null;
       if (next === null) {
@@ -260,22 +269,27 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
           navStateRef.current = null;
         }
       }
-      setLiveCue(next);
+      showCue(next);
     });
     const handleSeeking = () => {
       const nav = navStateRef.current;
       if (nav && Math.abs(video.currentTime - nav.seekTime) > SEEK_TOLERANCE_SECONDS) {
         navStateRef.current = null;
         // Moving between two silent gaps may produce no new cue event.
-        if (inGap) setLiveCue(null);
+        if (inGap) showCue(null);
       }
     };
+    const handlePlay = () => {
+      didAutoPauseRef.current = false;
+    };
+    video.addEventListener("play", handlePlay);
     video.addEventListener("seeking", handleSeeking);
     return () => {
+      video.removeEventListener("play", handlePlay);
       video.removeEventListener("seeking", handleSeeking);
       unsubscribe();
     };
-  }, [bridge, video]);
+  }, [bridge, clearSelection, video]);
 
   useEffect(() => {
     setNativeCueSuppressed(video.ownerDocument, isActiveOnSite);
@@ -585,21 +599,20 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       );
       if (clickedInsideOverlay) return;
 
-      // If the user clicked a native player control (such as Plyr's centered Play button
-      // or control bar), close the popover and let the control handle playback directly.
-      if (isPlayerControlTarget(event)) {
-        dismissLookup({ resumePlayback: false });
+      const player = video.closest(".allplay") ?? resolveOverlayContainer(video);
+      const isControl = isPlayerControlTarget(event);
+      if (path.includes(video) || (player !== doc.body && path.includes(player))) {
+        // Keep the lookup on its cue. Controls handle playback themselves, while
+        // a surface click must resume even on players without click-to-toggle.
+        if (!isControl && didAutoPauseRef.current && video.paused) {
+          didAutoPauseRef.current = false;
+          void video.play().catch(() => {});
+          swallowNextClick(win);
+        }
         return;
       }
 
-      // Clicking the video surface dismisses the popover and resumes playback; swallow
-      // the matching click event so players with click-to-toggle (like Plyr) do not
-      // immediately pause the video right after we resumed it.
-      const willResume = didAutoPauseRef.current;
-      dismissLookup({ resumePlayback: true });
-      if (willResume) {
-        swallowNextClick(win);
-      }
+      dismissLookup({ resumePlayback: !isControl });
     };
 
     win.addEventListener("keydown", handleKeyDown, true);

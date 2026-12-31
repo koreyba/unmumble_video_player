@@ -303,7 +303,7 @@ describe("ContentApp phrase navigation stability", () => {
     expect(currentTime).toBeCloseTo(5.96, 2);
   });
 
-  it("resumes playback on clicking the video surface without letting a click-to-toggle player immediately re-pause it", async () => {
+  it("keeps the translation through video and Play clicks until the next cue, without toggling twice", async () => {
     const wrapper = document.createElement("div");
     const video = document.createElement("video");
     const playButton = document.createElement("button");
@@ -335,6 +335,7 @@ describe("ContentApp phrase navigation stability", () => {
     video.addEventListener("click", togglePlay);
     playButton.addEventListener("click", togglePlay);
 
+    let emit!: CueListener;
     const fakeBridge = {
       getVideo: () => video,
       getOrderedCues: () => [{ startTime: 1, endTime: 4, text: "Quantum photon" }],
@@ -343,6 +344,7 @@ describe("ContentApp phrase navigation stability", () => {
       syncPlayerContainer: vi.fn(),
       destroy: vi.fn(),
       subscribe: (listener: CueListener) => {
+        emit = listener;
         listener({
           text: "Quantum photon",
           surroundingContext: "Quantum photon",
@@ -368,11 +370,12 @@ describe("ContentApp phrase navigation stability", () => {
     expect(paused).toBe(true);
     expect(container.querySelector(".um-popover")).not.toBeNull();
 
-    // 2. Click the video surface (pointerdown + click) -> popover closes, video stays PLAYING
+    // Click-to-toggle must not immediately re-pause the video.
     fireEvent.pointerDown(video, { button: 0 });
     fireEvent.click(video);
-    expect(container.querySelector(".um-popover")).toBeNull();
+    expect(container.querySelector(".um-popover")).not.toBeNull();
     expect(paused).toBe(false);
+    expect(video.play).toHaveBeenCalledTimes(1);
 
     // 3. Click a word again -> pauses, then click Plyr's Play <button> -> video stays PLAYING
     fireEvent.pointerDown(word, { button: 0, pointerId: 2 });
@@ -384,9 +387,13 @@ describe("ContentApp phrase navigation stability", () => {
 
     fireEvent.pointerDown(playButton, { button: 0 });
     fireEvent.click(playButton);
-    expect(container.querySelector(".um-popover")).toBeNull();
+    expect(container.querySelector(".um-popover")).not.toBeNull();
     expect(paused).toBe(false);
 
+    act(() => emit({ text: "Next line", surroundingContext: "Next line", startTime: 4 }));
+    expect(container.querySelector(".um-popover")).toBeNull();
+    expect(container.querySelector(".um-word--selected")).toBeNull();
+    expect(video.play).toHaveBeenCalledTimes(2);
     wrapper.remove();
   });
 
@@ -897,6 +904,7 @@ async function renderLookup(overrides: {
   chrome.runtime.sendMessage = send as unknown as typeof chrome.runtime.sendMessage;
 
   const video = document.createElement("video");
+  let emit!: CueListener;
   const cues: ContextCueItem[] = [
     { startTime: 10, endTime: 12, text: "I told him we should" },
     { startTime: 12.2, endTime: 14.5, text: "bail right now." },
@@ -906,6 +914,7 @@ async function renderLookup(overrides: {
     getVideo: () => video,
     getOrderedCues: () => cues,
     subscribe: (listener: CueListener) => {
+      emit = listener;
       listener({
         text: "bail right now.",
         surroundingContext: "I told him we should bail right now. He didn't listen.",
@@ -930,8 +939,43 @@ async function renderLookup(overrides: {
   const click = async (name: string) => {
     await act(async () => { fireEvent.click(view.getByLabelText(name)); });
   };
-  return { ...view, send, translate, check, write, select, click, edit, account };
+  return { ...view, send, translate, check, write, select, click, edit, account, video, emit };
 }
+
+describe("subtitle translation lifetime", () => {
+  it("survives play and context refreshes but closes for a new cue with identical text", async () => {
+    const ui = await renderLookup();
+    const line = { text: "bail right now.", surroundingContext: "Updated context.", startTime: 12.2 };
+    fireEvent.play(ui.video);
+    act(() => ui.emit(line));
+    expect(ui.getByDisplayValue("свалить")).toBeTruthy();
+    expect(ui.container.querySelector(".um-word--selected")).not.toBeNull();
+
+    act(() => ui.emit({ ...line, startTime: 15 }));
+    expect(ui.queryByLabelText(input)).toBeNull();
+    expect(ui.container.querySelector(".um-word--selected")).toBeNull();
+  });
+
+  it("clears a full-line translation in the gap before the next cue without resuming playback", async () => {
+    const ui = await renderLookup();
+    ui.video.play = vi.fn(async () => undefined);
+    await ui.click("Translate full line");
+    expect(ui.container.querySelector(".um-popover--full-line")).not.toBeNull();
+    act(() => ui.emit(null));
+    expect(ui.container.querySelector(".um-popover")).toBeNull();
+    expect(ui.video.play).not.toHaveBeenCalled();
+  });
+
+  it("ignores a late response when the subtitle text changes at the same timestamp", async () => {
+    const pending = pendingReply();
+    const ui = await renderLookup({ translate: () => pending.promise });
+    expect(ui.container.querySelector(".um-popover")).not.toBeNull();
+    act(() => ui.emit({ text: "New text.", surroundingContext: "New text.", startTime: 12.2 }));
+    await act(async () => pending.resolve(translated));
+    expect(ui.container.querySelector(".um-popover")).toBeNull();
+    expect(ui.check).not.toHaveBeenCalled();
+  });
+});
 
 describe("translation-aware saves", () => {
   afterEach(() => vi.useRealTimers());
