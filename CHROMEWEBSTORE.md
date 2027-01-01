@@ -58,7 +58,7 @@ English
 | Small Promo Tile [OPTIONAL] | 440×280 PNG | Saved in draft | `unmumble-small-timeline-440x280.png` |
 | Marquee Promo Tile [OPTIONAL] | 1400×560 PNG | Saved in draft | `unmumble-marquee-timeline-1400x560.png` |
 
-All four screenshots were uploaded in this order. The first shows a hot air balloon over snowy mountains in YouTube with English subtitles and Spanish translations of a phrase and the complete line. The [20-second English demo](https://www.youtube.com/watch?v=l-W9A1NGTJo) is unlisted on the [Unmumble YouTube channel](https://www.youtube.com/@Unmumble). It has English captions and allows embedding. The Global promo video URL was saved on the store draft and playback was verified in the Chrome Web Store preview on 2026-12-18. The first gallery item is the video, followed by the four screenshots.
+For the [English gallery](https://developer.chrome.com/docs/webstore/cws-dashboard-listing#order-of-graphic-assets), put `01-youtube.png` (the balloon over snowy mountains) in Localized screenshots. Keep the [20-second English demo](https://www.youtube.com/watch?v=l-W9A1NGTJo) in Global promo video and screenshots 2–4 in Global assets. Check the store preview for the YouTube screenshot first, the demo second and the three remaining screenshots in order. Each screenshot should appear once.
 
 ## Permissions Justification
 

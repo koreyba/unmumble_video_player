@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Unmumble — Translate Subtitles as You Watch"
+  },
+  "extensionShortName": {
+    "message": "Unmumble"
+  },
+  "extensionDescription": {
+    "message": "Translate video subtitles or right-click selected web text to translate it and save words to your Unmumble vocabulary."
+  },
+  "actionTitle": {
+    "message": "Unmumble Subtitles"
+  }
+}
