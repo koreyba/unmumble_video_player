@@ -58,7 +58,9 @@ English
 | Small Promo Tile [OPTIONAL] | 440×280 PNG | Saved in draft | `unmumble-small-timeline-440x280.png` |
 | Marquee Promo Tile [OPTIONAL] | 1400×560 PNG | Saved in draft | `unmumble-marquee-timeline-1400x560.png` |
 
-For the [English gallery](https://developer.chrome.com/docs/webstore/cws-dashboard-listing#order-of-graphic-assets), put `01-youtube.png` (the balloon over snowy mountains) in Localized screenshots. Keep the [20-second English demo](https://www.youtube.com/watch?v=l-W9A1NGTJo) in Global promo video and screenshots 2–4 in Global assets. Check the store preview for the YouTube screenshot first, the demo second and the three remaining screenshots in order. Each screenshot should appear once.
+Keep the [English demo](https://www.youtube.com/watch?v=l-W9A1NGTJo) and all four original screenshots above in Global assets. The store preview on 2027-01-01 showed only the local gallery for a language with localized screenshots. Other languages showed the global gallery, with video first.
+
+Upload a complete set to Localized screenshots for each of English (`en`), Ukrainian (`uk`) and Russian (`ru`). Leave Localized promo video blank to lead with a screenshot. Verify the first frame and total slide count in each language and in a fallback language before submitting.
 
 ## Permissions Justification
 
