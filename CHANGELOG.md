@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/koreyba/unmumble_video_player/compare/v0.5.1...v0.5.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **store:** enable an English screenshot before the global demo ([#18](https://github.com/koreyba/unmumble_video_player/issues/18)) ([7d4f3fc](https://github.com/koreyba/unmumble_video_player/commit/7d4f3fcd2a9d953fd384dce322a95a65ed4cf03f))
+
 ## [0.5.1](https://github.com/koreyba/unmumble_video_player/compare/v0.5.0...v0.5.1) (2026-12-31)
 
 
