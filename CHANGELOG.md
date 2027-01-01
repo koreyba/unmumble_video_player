@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3](https://github.com/koreyba/unmumble_video_player/compare/v0.5.2...v0.5.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **store:** enable independent Ukrainian and Russian galleries ([#20](https://github.com/koreyba/unmumble_video_player/issues/20)) ([61d1bc0](https://github.com/koreyba/unmumble_video_player/commit/61d1bc0114ee5c7c16d5a925efb4da25b0134be5))
+
 ## [0.5.2](https://github.com/koreyba/unmumble_video_player/compare/v0.5.1...v0.5.2) (2027-01-01)
 
 
