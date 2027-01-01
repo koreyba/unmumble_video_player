@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Unmumble — перевод субтитров во время просмотра"
+  },
+  "extensionShortName": {
+    "message": "Unmumble"
+  },
+  "extensionDescription": {
+    "message": "Переводите субтитры в видео и выделенный текст на сайтах. Сохраняйте слова и фразы в своём словаре Unmumble."
+  },
+  "actionTitle": {
+    "message": "Субтитры Unmumble"
+  }
+}
