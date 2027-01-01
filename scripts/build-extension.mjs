@@ -29,7 +29,7 @@ await build({
   },
 });
 
-// Move public assets (manifest.json, icons/) copied into dist/popup -> dist/
+// Move the extension's public assets from the popup build to the extension root
 // and sync manifest version from package.json as the single source of truth.
 const pkg = JSON.parse(
   fs.readFileSync(path.resolve(rootDir, "package.json"), "utf8"),
@@ -44,9 +44,8 @@ if (fs.existsSync(copiedManifest)) {
   );
   fs.rmSync(copiedManifest);
 }
-const copiedIcons = path.resolve(distDir, "popup/icons");
-if (fs.existsSync(copiedIcons)) {
-  fs.renameSync(copiedIcons, path.resolve(distDir, "icons"));
+for (const directory of ["icons", "_locales"]) {
+  fs.renameSync(path.join(distDir, "popup", directory), path.join(distDir, directory));
 }
 
 // 2. Build stateless MV3 background service worker as a single ES module
