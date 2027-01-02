@@ -76,7 +76,10 @@ describe("Undo in the open translation popover", () => {
     const ui = await openLookup();
     ui.undo.mockRejectedValueOnce(new Error("Offline"));
     await ui.toggle();
-    expect(ui.result.current.lookup).toMatchObject({ unmumbleStatus: "saved", unmumbleError: "Offline" });
+    expect(ui.result.current.lookup).toMatchObject({
+      unmumbleStatus: "saved",
+      unmumbleError: "Extension background worker did not respond. Reload the page and try again.",
+    });
     await ui.toggle();
     expect(ui.result.current.lookup).toMatchObject({ unmumbleStatus: "removed", unmumbleError: null });
   });

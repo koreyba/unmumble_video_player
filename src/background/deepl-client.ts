@@ -1,3 +1,4 @@
+import { t } from "../shared/i18n";
 import type { TargetLanguageCode } from "../domain/settings/preferences";
 import {
   normalizeTranslationContext,
@@ -26,7 +27,6 @@ export type FetchLike = typeof fetch;
 
 interface DeepLApiPayload {
   readonly translations?: ReadonlyArray<{ readonly text?: unknown }>;
-  readonly message?: unknown;
 }
 
 export interface TranslateWithKeyParams {
@@ -64,13 +64,13 @@ export class DeepLClient {
     if (!apiKey) {
       throw new DeepLClientError(
         "not_configured",
-        "Add your DeepL API key in the Unmumble extension popup.",
+        t("addDeepLKey"),
       );
     }
 
     const cleanText = params.text.trim().replace(/\s+/g, " ");
     if (!cleanText) {
-      throw new DeepLClientError("validation", "Select a word or phrase to translate.");
+      throw new DeepLClientError("validation", t("selectText"));
     }
 
     const xmlText = params.highlightSpan
@@ -111,7 +111,7 @@ export class DeepLClient {
       const timedOut = error instanceof DOMException && error.name === "AbortError";
       throw new DeepLClientError(
         "network",
-        timedOut ? "DeepL request timed out. Try again." : "Could not reach DeepL.",
+        timedOut ? t("deepLTimeout") : t("deepLUnavailable"),
       );
     } finally {
       clearTimeout(timeoutId);
@@ -122,34 +122,30 @@ export class DeepLClient {
     if (response.status === 403 || response.status === 401) {
       throw new DeepLClientError(
         "unauthorized",
-        "DeepL rejected your API key. Check it in the extension popup.",
+        t("deepLInvalidKey"),
       );
     }
 
     if (response.status === 456) {
       throw new DeepLClientError(
         "upstream",
-        "DeepL monthly character quota exceeded.",
+        t("deepLQuota"),
       );
     }
 
     if (!response.ok) {
-      const apiMessage =
-        typeof payload?.message === "string" && payload.message.trim().length > 0
-          ? payload.message
-          : `DeepL returned HTTP ${response.status}.`;
-      throw new DeepLClientError("upstream", apiMessage);
+      throw new DeepLClientError("upstream", t("deepLError", response.status));
     }
 
     const firstText = payload?.translations?.[0]?.text;
     if (typeof firstText !== "string" || firstText.trim().length === 0) {
-      throw new DeepLClientError("upstream", "DeepL returned an empty translation.");
+      throw new DeepLClientError("upstream", t("deepLEmpty"));
     }
 
     if (xmlText) {
       const parsed = parseXmlHighlightedTranslation(firstText);
       if (!parsed.text) {
-        throw new DeepLClientError("upstream", "DeepL returned an empty translation.");
+        throw new DeepLClientError("upstream", t("deepLEmpty"));
       }
       return parsed.hadTags
         ? { translation: parsed.text, highlightRanges: parsed.highlightRanges }

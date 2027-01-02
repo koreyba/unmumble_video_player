@@ -447,6 +447,8 @@ export const OVERLAY_CSS = `
   position: fixed;
   z-index: 2147483647;
   pointer-events: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
   width: min(332px, calc(100vw - 24px));
   padding: 14px 15px;
   border-radius: 14px;
@@ -474,12 +476,7 @@ export const OVERLAY_CSS = `
   animation-name: um-pop-in-below;
 }
 
-.um-popover--page {
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.um-popover--page > * {
+.um-popover > * {
   flex-shrink: 0;
 }
 
@@ -739,6 +736,7 @@ export const OVERLAY_CSS = `
 
 .um-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

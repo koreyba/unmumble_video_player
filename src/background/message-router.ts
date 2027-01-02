@@ -1,3 +1,4 @@
+import { t } from "../shared/i18n";
 import type { VocabularyProvider } from "../ports/vocabulary-provider";
 import type {
   ExtensionErrorPayload,
@@ -22,10 +23,7 @@ function toErrorPayload(error: unknown): ExtensionErrorPayload {
   if (error instanceof DeepLClientError || error instanceof UnmumbleClientError) {
     return { code: error.code, message: error.message };
   }
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return { code: "upstream", message: error.message };
-  }
-  return { code: "upstream", message: "Unexpected error." };
+  return { code: "upstream", message: t("unexpectedError") };
 }
 
 export async function routeExtensionMessage(
@@ -46,7 +44,7 @@ export async function routeExtensionMessage(
             ok: false,
             error: {
               code: "unauthorized",
-              message: "Sign in to Unmumble to translate text.",
+              message: t("signInToTranslate"),
             },
           };
         }

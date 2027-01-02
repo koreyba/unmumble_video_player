@@ -1,3 +1,4 @@
+import { t } from "../shared/i18n";
 import { OVERLAY_CSS } from "./overlay-styles";
 import { resolvePlayerRoot } from "./player-caption-dom";
 
@@ -110,6 +111,7 @@ function createShadowSurface(doc: Document, mode: ShadowRootMode) {
   shadowRoot.appendChild(styleEl);
 
   const mountPoint = doc.createElement("div");
+  mountPoint.lang = t("uiLanguage");
   mountPoint.className = "unmumble-root";
   shadowRoot.appendChild(mountPoint);
 

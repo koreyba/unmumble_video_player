@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n";
 import { useRef } from "react";
 import { useContentOverlay } from "../use-content-overlay";
 import type { VideoSubtitleBridge } from "../video-subtitle-bridge";
@@ -38,7 +39,7 @@ export function ContentApp({ bridge }: ContentAppProps) {
           <button
             type="button"
             className="um-pill-btn"
-            title={`Local subtitles active: ${overlay.localFileName}. Click to revert to stream subtitles.`}
+            title={t("localSubtitlesActive", overlay.localFileName)}
             onClick={overlay.clearLocalSubtitles}
           >
             {overlay.localFileName} ×
@@ -47,7 +48,7 @@ export function ContentApp({ bridge }: ContentAppProps) {
           <button
             type="button"
             className="um-pill-btn"
-            title="Load local .srt or .vtt subtitle file"
+            title={t("loadSubtitles")}
             onClick={() => fileInputRef.current?.click()}
           >
             + .srt / .vtt
@@ -57,6 +58,7 @@ export function ContentApp({ bridge }: ContentAppProps) {
 
       {overlay.subtitlesVisible && overlay.cue ? (
         <SubtitleOverlay
+          subtitleBoxRef={overlay.subtitleBoxRef}
           cue={overlay.cue}
           fontSizePx={overlay.preferences.subtitleFontSizePx}
           bottomPercent={overlay.preferences.subtitleBottomPercent}

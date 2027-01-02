@@ -440,19 +440,11 @@ describe("SubtitleOverlay", () => {
     expect(OVERLAY_CSS).toContain(".um-translate-btn {\n  position: absolute;");
     expect(OVERLAY_CSS).toContain(".um-sub-box:hover .um-translate-btn");
 
-    mockRect(box, { width: 640, height: 96, left: 200, top: 480 });
-
     fireEvent.pointerDown(translateBtn, { button: 0 });
     fireEvent.click(translateBtn);
     fireEvent.doubleClick(translateBtn);
 
     expect(onTranslateCue).toHaveBeenCalledTimes(1);
-    expect(onTranslateCue).toHaveBeenCalledWith({
-      left: 200,
-      top: 480,
-      width: 640,
-      height: 96,
-    });
     expect(onUpdateLayout).not.toHaveBeenCalled();
 
     // Active state reflects when the whole cue range is selected

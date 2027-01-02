@@ -3,32 +3,28 @@ import { normalizeSiteHost } from "../../shared/site-access";
 import { clampNumber } from "../media/time-format";
 
 export const SUPPORTED_TARGET_LANGUAGES = [
-  { code: "RU", label: "Russian" },
-  { code: "UK", label: "Ukrainian" },
-  { code: "DE", label: "German" },
-  { code: "ES", label: "Spanish" },
-  { code: "FR", label: "French" },
-  { code: "PL", label: "Polish" },
-  { code: "IT", label: "Italian" },
-  { code: "PT-BR", label: "Portuguese (Brazil)" },
-  { code: "JA", label: "Japanese" },
-  { code: "KO", label: "Korean" },
-  { code: "ZH", label: "Chinese" },
+  { code: "RU", labelKey: "languageRussian" },
+  { code: "UK", labelKey: "languageUkrainian" },
+  { code: "DE", labelKey: "languageGerman" },
+  { code: "ES", labelKey: "languageSpanish" },
+  { code: "FR", labelKey: "languageFrench" },
+  { code: "PL", labelKey: "languagePolish" },
+  { code: "IT", labelKey: "languageItalian" },
+  { code: "PT-BR", labelKey: "languagePortuguese" },
+  { code: "JA", labelKey: "languageJapanese" },
+  { code: "KO", labelKey: "languageKorean" },
+  { code: "ZH", labelKey: "languageChinese" },
 ] as const;
 
 export type TargetLanguageCode = (typeof SUPPORTED_TARGET_LANGUAGES)[number]["code"];
 
 export type SubtitleTextColor = "white" | "yellow" | "black";
 
-export const SUBTITLE_TEXT_COLORS: ReadonlyArray<{
-  readonly value: SubtitleTextColor;
-  readonly label: string;
-  readonly swatch: string;
-}> = [
-  { value: "white", label: "White", swatch: "#f7f5f2" },
-  { value: "yellow", label: "Yellow", swatch: "#f5d376" },
-  { value: "black", label: "Black", swatch: "#141416" },
-];
+export const SUBTITLE_TEXT_COLORS = [
+  { value: "white", labelKey: "white", swatch: "#f7f5f2" },
+  { value: "yellow", labelKey: "yellow", swatch: "#f5d376" },
+  { value: "black", labelKey: "black", swatch: "#141416" },
+] as const;
 
 export interface PlayerPreferences {
   readonly enabled: boolean;

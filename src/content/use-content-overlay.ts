@@ -26,7 +26,7 @@ import { parseSubtitleFile } from "../domain/subtitles/vtt-parser";
 import { collectFrameHosts, isAnyHostDisabled } from "../shared/site-access";
 import { requestUnmumbleStatus } from "./messaging";
 import { isPageLookupTarget, resolveOverlayContainer } from "./shadow-mount";
-import { useLookup, type SelectionAnchor } from "./use-lookup";
+import { useLookup } from "./use-lookup";
 import {
   setNativeCueSuppressed,
   type LiveSubtitleCue,
@@ -87,14 +87,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-function mergeRects(a: SelectionAnchor, b: SelectionAnchor): SelectionAnchor {
-  const left = Math.min(a.left, b.left);
-  const top = Math.min(a.top, b.top);
-  const right = Math.max(a.left + a.width, b.left + b.width);
-  const bottom = Math.max(a.top + a.height, b.top + b.height);
-  return { left, top, width: right - left, height: bottom - top };
-}
-
 function getChromeStorage(): typeof chrome.storage | null {
   try {
     return typeof chrome !== "undefined" ? chrome.storage ?? null : null;
@@ -115,8 +107,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   const didAutoPauseRef = useRef(false);
   const dragAnchorRef = useRef<number | null>(null);
   const dragFocusRef = useRef<number | null>(null);
-  const anchorRectRef = useRef<SelectionAnchor | null>(null);
-  const focusRectRef = useRef<SelectionAnchor | null>(null);
+  const subtitleBoxRef = useRef<HTMLDivElement>(null);
   const lastClickedTokenRef = useRef<number | null>(null);
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
@@ -315,7 +306,6 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
     (
       startId: number,
       endId: number,
-      anchor: SelectionAnchor,
       options?: { readonly mode?: "selection" | "full_line" },
     ) => {
       if (!cue) return;
@@ -346,7 +336,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         activeCueText: cue.rawText,
         startTokenId: Math.min(startId, endId),
         endTokenId: Math.max(startId, endId),
-        anchor,
+        anchor: subtitleBoxRef,
         mode,
       });
     },
@@ -370,7 +360,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   );
 
   const lookupFullCue = useCallback(
-    (anchor: SelectionAnchor) => {
+    () => {
       if (!cue || cue.wordTokens.length === 0) return;
       const firstToken = cue.wordTokens[0];
       const lastToken = cue.wordTokens[cue.wordTokens.length - 1];
@@ -383,7 +373,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
         dismissLookup();
         return;
       }
-      commitSelection(firstToken.id, lastToken.id, anchor, {
+      commitSelection(firstToken.id, lastToken.id, {
         mode: "full_line",
       });
     },
@@ -391,20 +381,15 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   );
 
   const handleTokenPointerDown = useCallback(
-    (tokenId: number, shiftKey: boolean, rect: SelectionAnchor) => {
+    (tokenId: number, shiftKey: boolean) => {
       // Freeze the video immediately on pointerdown so the subtitle never disappears mid-drag
       pauseForLookupIfNeeded();
 
       if (shiftKey && lastClickedTokenRef.current !== null) {
-        const merged = anchorRectRef.current
-          ? mergeRects(anchorRectRef.current, rect)
-          : rect;
-        commitSelection(lastClickedTokenRef.current, tokenId, merged);
+        commitSelection(lastClickedTokenRef.current, tokenId);
         return;
       }
 
-      anchorRectRef.current = rect;
-      focusRectRef.current = rect;
       dragAnchorRef.current = tokenId;
       dragFocusRef.current = tokenId;
       setDragAnchorId(tokenId);
@@ -414,24 +399,21 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
   );
 
   const handleDragFocusToken = useCallback(
-    (tokenId: number, rect: SelectionAnchor) => {
+    (tokenId: number) => {
       if (dragAnchorRef.current === null) return;
       if (dragFocusRef.current === tokenId) return;
       dragFocusRef.current = tokenId;
-      focusRectRef.current = rect;
       setDragFocusId(tokenId);
     },
     [],
   );
 
   const finishDragSelection = useCallback(
-    (fallbackTokenId?: number, fallbackRect?: SelectionAnchor) => {
+    (fallbackTokenId?: number) => {
       const start = dragAnchorRef.current;
       if (start === null) return;
 
       const end = fallbackTokenId ?? dragFocusRef.current ?? start;
-      const startRect = anchorRectRef.current ?? fallbackRect;
-      const endRect = fallbackRect ?? focusRectRef.current ?? startRect;
 
       dragAnchorRef.current = null;
       dragFocusRef.current = null;
@@ -439,9 +421,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
       setDragFocusId(null);
       lastClickedTokenRef.current = start;
 
-      if (startRect && endRect) {
-        commitSelection(start, end, mergeRects(startRect, endRect));
-      }
+      commitSelection(start, end);
     },
     [commitSelection],
   );
@@ -639,6 +619,7 @@ export function useContentOverlay(bridge: VideoSubtitleBridge) {
 
   return {
     preferences,
+    subtitleBoxRef,
     isActiveOnSite,
     cue,
     subtitlesVisible,

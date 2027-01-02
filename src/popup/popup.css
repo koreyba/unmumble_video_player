@@ -81,6 +81,17 @@ button {
   color: var(--ink);
 }
 
+.website-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+}
+
+.website-link:hover {
+  text-decoration: underline;
+}
+
 /* Editorial hairline sections (no heavy cards) */
 .section {
   padding: 13px 0;
@@ -207,7 +218,7 @@ button {
 /* Minimal select & input */
 .select {
   height: 30px;
-  max-width: 152px;
+  max-width: 168px;
   padding: 0 8px;
   border-radius: 8px;
   border: 1px solid var(--hairline);

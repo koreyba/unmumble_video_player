@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   buildResponsiveSubtitleFontSize,
@@ -14,7 +15,7 @@ import {
 import type { TokenizedSubtitleCue } from "../../domain/subtitles/tokenize";
 import { TranslateLineIcon } from "../../shared/BrandIcons";
 import { FEATURE_FLAGS } from "../../shared/feature-flags";
-import type { ActiveLookupState, SelectionAnchor } from "../use-lookup";
+import type { ActiveLookupState } from "../use-lookup";
 
 export interface SubtitleLayoutPatch {
   readonly subtitleBottomPercent?: number;
@@ -23,6 +24,7 @@ export interface SubtitleLayoutPatch {
 }
 
 export interface SubtitleOverlayProps {
+  readonly subtitleBoxRef?: React.RefObject<HTMLDivElement | null>;
   readonly cue: TokenizedSubtitleCue;
   readonly fontSizePx: number;
   readonly bottomPercent: number;
@@ -34,15 +36,11 @@ export interface SubtitleOverlayProps {
   readonly lookup: ActiveLookupState | null;
   readonly dragRange: readonly [number, number] | null;
   readonly isDragging: boolean;
-  readonly onTokenPointerDown: (
-    tokenId: number,
-    shiftKey: boolean,
-    rect: SelectionAnchor,
-  ) => void;
-  readonly onDragFocusToken: (tokenId: number, rect: SelectionAnchor) => void;
-  readonly onFinishDrag: (fallbackTokenId?: number, fallbackRect?: SelectionAnchor) => void;
+  readonly onTokenPointerDown: (tokenId: number, shiftKey: boolean) => void;
+  readonly onDragFocusToken: (tokenId: number) => void;
+  readonly onFinishDrag: (fallbackTokenId?: number) => void;
   readonly onUpdateLayout: (patch: SubtitleLayoutPatch, persist: boolean) => void;
-  readonly onTranslateCue?: (anchor: SelectionAnchor) => void;
+  readonly onTranslateCue?: () => void;
   readonly onPreviousCue?: () => void;
   readonly onNextCue?: () => void;
 }
@@ -61,21 +59,11 @@ type ManipulationState =
       readonly pointerId: number;
     };
 
-function toAnchor(element: HTMLElement): SelectionAnchor {
-  const rect = element.getBoundingClientRect();
-  return {
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-  };
-}
-
 function findNearestWordToken(
   box: HTMLElement,
   clientX: number,
   clientY: number,
-): { tokenId: number; rect: SelectionAnchor } | null {
+): number | undefined {
   const wordElements = box.querySelectorAll<HTMLElement>("[data-token-id]");
   let bestElement: HTMLElement | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
@@ -102,12 +90,8 @@ function findNearestWordToken(
     }
   }
 
-  if (!bestElement) return null;
-  const rawId = bestElement.dataset.tokenId;
-  const tokenId = rawId !== undefined ? Number(rawId) : Number.NaN;
-  if (!Number.isInteger(tokenId)) return null;
-
-  return { tokenId, rect: toAnchor(bestElement) };
+  const tokenId = Number(bestElement?.dataset.tokenId);
+  return Number.isInteger(tokenId) ? tokenId : undefined;
 }
 
 function measureStageSize(element: HTMLElement): { width: number; height: number } {
@@ -140,6 +124,7 @@ function tryReleasePointerCapture(target: HTMLElement | null, pointerId: number)
 }
 
 export function SubtitleOverlay({
+  subtitleBoxRef,
   cue,
   fontSizePx,
   bottomPercent,
@@ -159,7 +144,8 @@ export function SubtitleOverlay({
   onPreviousCue,
   onNextCue,
 }: SubtitleOverlayProps) {
-  const boxRef = useRef<HTMLDivElement | null>(null);
+  const localBoxRef = useRef<HTMLDivElement>(null);
+  const boxRef = subtitleBoxRef ?? localBoxRef;
   const manipRef = useRef<ManipulationState | null>(null);
   const lastPatchRef = useRef<SubtitleLayoutPatch | null>(null);
   const onUpdateLayoutRef = useRef(onUpdateLayout);
@@ -248,7 +234,7 @@ export function SubtitleOverlay({
       win.removeEventListener("pointerup", handleEnd, true);
       win.removeEventListener("pointercancel", handleEnd, true);
     };
-  }, [manipulating]);
+  }, [boxRef, manipulating]);
 
   const startMove = (event: React.PointerEvent<HTMLElement>) => {
     if (!canMovePosition) return;
@@ -354,11 +340,7 @@ export function SubtitleOverlay({
             const targetWord = targetEl?.closest<HTMLElement>("[data-token-id]");
             if (targetWord && targetWord.dataset.tokenId !== undefined) {
               trySetPointerCapture(box, event.pointerId);
-              onTokenPointerDown(
-                Number(targetWord.dataset.tokenId),
-                event.shiftKey,
-                toAnchor(targetWord),
-              );
+              onTokenPointerDown(Number(targetWord.dataset.tokenId), event.shiftKey);
               return;
             }
 
@@ -370,8 +352,8 @@ export function SubtitleOverlay({
             const box = boxRef.current;
             if (!box) return;
             const nearest = findNearestWordToken(box, event.clientX, event.clientY);
-            if (nearest) {
-              onDragFocusToken(nearest.tokenId, nearest.rect);
+            if (nearest !== undefined) {
+              onDragFocusToken(nearest);
             }
           }}
           onPointerUp={(event) => {
@@ -381,8 +363,8 @@ export function SubtitleOverlay({
             if (!isDragging || manipRef.current) return;
             const nearest = box
               ? findNearestWordToken(box, event.clientX, event.clientY)
-              : null;
-            onFinishDrag(nearest?.tokenId, nearest?.rect);
+              : undefined;
+            onFinishDrag(nearest);
           }}
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => {
@@ -397,13 +379,13 @@ export function SubtitleOverlay({
           <div
             className="um-edge-handle um-edge-handle--left"
             data-resize-edge="left"
-            title="Drag edge to resize subtitle width"
+            title={t("resizeSubtitles")}
             onPointerDown={(event) => startResize("left", event)}
           />
           <div
             className="um-edge-handle um-edge-handle--right"
             data-resize-edge="right"
-            title="Drag edge to resize subtitle width"
+            title={t("resizeSubtitles")}
             onPointerDown={(event) => startResize("right", event)}
           />
 
@@ -411,8 +393,8 @@ export function SubtitleOverlay({
             <button
               type="button"
               className="um-nav-btn um-nav-btn--prev"
-              aria-label="Previous phrase"
-              title="Previous phrase (←)"
+              aria-label={t("previousPhrase")}
+              title={`${t("previousPhrase")} (←)`}
               onPointerDown={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
               onClick={(event) => {
@@ -478,17 +460,14 @@ export function SubtitleOverlay({
               className={`um-translate-btn${
                 !onNextCue ? " um-translate-btn--solo" : ""
               }${isFullCueSelected ? " um-translate-btn--active" : ""}`}
-              aria-label="Translate full line"
+              aria-label={t("translateFullLine")}
               aria-pressed={isFullCueSelected}
-              title="Translate full line"
+              title={t("translateFullLine")}
               onPointerDown={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
-                const box = boxRef.current;
-                if (box) {
-                  onTranslateCue(toAnchor(box));
-                }
+                onTranslateCue();
               }}
             >
               <TranslateLineIcon size={16} />
@@ -499,8 +478,8 @@ export function SubtitleOverlay({
             <button
               type="button"
               className="um-nav-btn um-nav-btn--next"
-              aria-label="Next phrase"
-              title="Next phrase (→)"
+              aria-label={t("nextPhrase")}
+              title={`${t("nextPhrase")} (→)`}
               onPointerDown={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
               onClick={(event) => {

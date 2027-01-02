@@ -19,6 +19,8 @@ function install(preferences: Partial<PlayerPreferences> = {}) {
     return { ok: true, data: {} };
   });
   const create = vi.fn();
+  const update = vi.fn(async () => undefined);
+  const onStartup = { addListener: vi.fn() };
   const onInstalled = { addListener: vi.fn() };
   const onClicked = { addListener: vi.fn() };
   const onMessage = { addListener: vi.fn() };
@@ -26,8 +28,8 @@ function install(preferences: Partial<PlayerPreferences> = {}) {
     onMessage.addListener.mock.calls[0]?.[0](message, { id: "extension" });
   });
   vi.stubGlobal("chrome", {
-    runtime: { id: "extension", sendMessage: send, onMessage, onInstalled },
-    contextMenus: { create, onClicked },
+    runtime: { id: "extension", sendMessage: send, onMessage, onInstalled, onStartup },
+    contextMenus: { create, update, onClicked },
     tabs: { sendMessage: deliver },
     storage: { local: { get: storageRead }, onChanged },
   });
@@ -55,7 +57,7 @@ function install(preferences: Partial<PlayerPreferences> = {}) {
     if (!element) throw new Error(`Missing button: ${label}`);
     return element;
   };
-  return { create, click, send, storageRead, onChanged, deliver, panel, button };
+  return { create, update, onStartup, click, send, storageRead, onChanged, deliver, panel, button };
 }
 
 const host = () => document.querySelector("[data-unmumble-page-lookup]");
@@ -69,6 +71,16 @@ afterEach(() => {
 });
 
 describe("Translate with Unmumble", () => {
+  it("refreshes the saved menu title in the browser language at startup", () => {
+    const { onStartup, update, create } = install();
+    const getMessage = vi.fn(() => "Перевести с Unmumble");
+    vi.stubGlobal("chrome", { ...chrome, i18n: { getMessage } });
+    onStartup.addListener.mock.calls[0]?.[0]();
+    expect(getMessage).toHaveBeenCalledWith("translateSelection", undefined);
+    expect(update).toHaveBeenCalledWith("unmumble-translate-selection", { title: "Перевести с Unmumble" });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("only registers a web selection command and stays idle during ordinary selections", async () => {
     const ui = install();
     expect(ui.create).toHaveBeenCalledWith({

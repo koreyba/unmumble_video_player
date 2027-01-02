@@ -212,6 +212,19 @@ describe("UnmumbleClient", () => {
     ).rejects.toMatchObject({ code: "unauthorized" } satisfies Partial<UnmumbleClientError>);
   });
 
+  it("reports the localized translation failure with its HTTP status", async () => {
+    const client = new UnmumbleClient(async () => jsonResponse({ error: "Internal failure" }, 502));
+    const getMessage = vi.fn((_key: string, value: string) => `Помилка перекладу (HTTP ${value}).`);
+    vi.stubGlobal("chrome", { i18n: { getMessage } });
+    try {
+      await expect(client.translate({ text: "hello", context: "", targetLanguage: "RU" }))
+        .rejects.toMatchObject({ code: "upstream", message: "Помилка перекладу (HTTP 502)." });
+      expect(getMessage).toHaveBeenCalledWith("translateError", "502");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("translates via /api/translate with context and targetLang", async () => {
     const mockFetch = vi.fn(async () => jsonResponse({ translation: "выручка" }));
     const client = new UnmumbleClient(mockFetch);

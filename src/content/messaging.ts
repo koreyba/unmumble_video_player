@@ -1,3 +1,4 @@
+import { t } from "../shared/i18n";
 import type { UndoSaveInput } from "../ports/vocabulary-provider";
 import type { TextHighlightRange } from "../domain/translation/segment-alignment";
 import type {
@@ -17,7 +18,7 @@ async function sendMessage<T>(request: ExtensionRequest): Promise<ExtensionRespo
         ok: false,
         error: {
           code: "network",
-          message: "Extension context was reloaded. Refresh this tab.",
+          message: t("extensionReloaded"),
         },
       };
     }
@@ -29,19 +30,15 @@ async function sendMessage<T>(request: ExtensionRequest): Promise<ExtensionRespo
         ok: false,
         error: {
           code: "network",
-          message: "Extension background worker did not respond. Reload the page and try again.",
+          message: t("workerUnavailable"),
         },
       };
     }
     return response;
-  } catch (error) {
-    const message =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : "Extension context was reloaded. Refresh this tab.";
+  } catch {
     return {
       ok: false,
-      error: { code: "network", message },
+      error: { code: "network", message: t("workerUnavailable") },
     };
   }
 }

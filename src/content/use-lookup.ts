@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "../shared/i18n";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { TargetLanguageCode } from "../domain/settings/preferences";
 import { LruTranslationCache } from "../domain/translation/cache";
-import { pageTextChunks, vocabularyLimitMessage } from "../domain/translation/page-text";
+import { pageTextChunks, vocabularyLimit } from "../domain/translation/page-text";
 import { buildTranslationCacheKey } from "../domain/translation/deepl-routing";
 import {
   findTranslatedHighlightRange,
@@ -34,7 +35,8 @@ export interface LookupInput {
   readonly activeCueText?: string;
   readonly startTokenId?: number;
   readonly endTokenId?: number;
-  readonly anchor: SelectionAnchor;
+  // Page selections are snapshots. Subtitle boxes can move or wrap during a lookup.
+  readonly anchor: SelectionAnchor | RefObject<HTMLElement | null>;
   readonly mode?: "selection" | "full_line" | "page";
 }
 
@@ -118,7 +120,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
         return {
           ok: false,
           error: result.ok
-            ? { code: "upstream", message: "Translation returned empty text." }
+            ? { code: "upstream", message: t("emptyTranslation") }
             : result.error,
         };
       }
@@ -192,7 +194,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
           return {
             ok: false,
             error: res.ok
-              ? { code: "upstream", message: "Translation returned empty text." }
+              ? { code: "upstream", message: t("emptyTranslation") }
               : res.error,
           };
         }
@@ -313,7 +315,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
           }));
         }
 
-        if (vocabularyLimitMessage(term, translation)) {
+        if (vocabularyLimit(term, translation)) {
           setLookup((current) => current && ({ ...current, unmumbleStatus: "ready" }));
           return null;
         }
@@ -455,7 +457,7 @@ export function useLookup(targetLanguage: TargetLanguageCode, isActiveOnSite: bo
       lookup.unmumbleStatus === "removing" ||
       lookup.unmumbleStatus === "saved" ||
       lookup.unmumbleStatus === "signed_out" ||
-      vocabularyLimitMessage(lookup.term, lookup.translation) ||
+      vocabularyLimit(lookup.term, lookup.translation) ||
       (lookup.translationStatus === "ready" && !lookup.translation.trim())
     ) return;
 

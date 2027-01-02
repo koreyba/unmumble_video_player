@@ -943,6 +943,62 @@ async function renderLookup(overrides: {
 }
 
 describe("subtitle translation lifetime", () => {
+  it("anchors clicks on either visual row, Shift selections and full lines to the whole subtitle box", async () => {
+    const ui = await renderLookup();
+    const box = ui.container.querySelector(".um-sub-box");
+    const [upper, lower] = ui.container.querySelectorAll<HTMLElement>(".um-word");
+    if (!box || !upper || !lower) throw new Error("Missing subtitle rows");
+    vi.spyOn(box, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 440, 600, 96));
+    vi.spyOn(upper, "getBoundingClientRect").mockReturnValue(new DOMRect(220, 454, 60, 25));
+    vi.spyOn(lower, "getBoundingClientRect").mockReturnValue(new DOMRect(480, 498, 65, 25));
+    const expectAboveBox = () => {
+      const dialog = ui.getByRole("dialog");
+      expect(dialog.style.left).toBe("400px");
+      expect(dialog.style.top).toBe("440px");
+      expect(dialog.style.maxHeight).toBe("414px");
+      expect(dialog.classList.contains("um-popover--below")).toBe(false);
+    };
+
+    await ui.select(0);
+    expectAboveBox();
+    await ui.select(1);
+    expect(ui.getByRole("heading").textContent).toBe("right");
+    expectAboveBox();
+    await act(async () => { fireEvent.pointerDown(upper, { button: 0, shiftKey: true }); });
+    expect(ui.getByRole("heading").textContent).toBe("bail right");
+    expectAboveBox();
+    await ui.click("Translate full line");
+    expectAboveBox();
+
+    // A scroll can put the cue too close to the top for a usable panel.
+    vi.mocked(box.getBoundingClientRect).mockReturnValue(new DOMRect(180, 34, 600, 96));
+    fireEvent.scroll(window);
+    const dialog = ui.getByRole("dialog");
+    expect(dialog.style.left).toBe("480px");
+    expect(dialog.style.top).toBe("130px");
+    expect(dialog.classList.contains("um-popover--below")).toBe(true);
+  });
+
+  it("accounts for a transformed player origin when anchoring a dragged selection", async () => {
+    const ui = await renderLookup();
+    const box = ui.container.querySelector(".um-sub-box");
+    const [first, second] = ui.container.querySelectorAll<HTMLElement>(".um-word");
+    if (!box || !first || !second) throw new Error("Missing subtitle rows");
+    const dialog = ui.getByRole("dialog");
+    Object.defineProperty(dialog, "offsetParent", { value: ui.container });
+    vi.spyOn(ui.container, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 80, 800, 450));
+    vi.spyOn(box, "getBoundingClientRect").mockReturnValue(new DOMRect(150, 400, 600, 96));
+    vi.spyOn(first, "getBoundingClientRect").mockReturnValue(new DOMRect(215, 410, 65, 24));
+    vi.spyOn(second, "getBoundingClientRect").mockReturnValue(new DOMRect(480, 458, 65, 24));
+
+    fireEvent.pointerDown(first, { button: 0, pointerId: 2 });
+    fireEvent.pointerMove(box, { clientX: 490, clientY: 470, pointerId: 2 });
+    await act(async () => { fireEvent.pointerUp(window, { pointerId: 2 }); });
+    expect(ui.getByRole("heading").textContent).toBe("bail right");
+    expect(dialog.style.left).toBe("400px");
+    expect(dialog.style.top).toBe("320px");
+  });
+
   it("survives play and context refreshes but closes for a new cue with identical text", async () => {
     const ui = await renderLookup();
     const line = { text: "bail right now.", surroundingContext: "Updated context.", startTime: 12.2 };

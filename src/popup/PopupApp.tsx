@@ -1,3 +1,4 @@
+import { t } from "../shared/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { UNMUMBLE_ORIGIN } from "../background/unmumble-client";
 import {
@@ -31,6 +32,34 @@ async function sendPopupMessage<T>(request: ExtensionRequest): Promise<T | null>
   } catch {
     return null;
   }
+}
+
+function PopupBrand() {
+  return (
+    <div className="brand">
+      <UnmumbleGirlIcon size={34} />
+      <div>
+        <h1 className="brand-name">Unmumble</h1>
+        <a
+          className="link-btn link-btn--accent website-link"
+          href={UNMUMBLE_ORIGIN}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t("visitWebsite")}
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path
+              d="M2.5 9.5 9.5 2.5M3 2.5h6.5V9"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </a>
+      </div>
+    </div>
+  );
 }
 
 export function PopupApp() {
@@ -125,16 +154,12 @@ export function PopupApp() {
     return (
       <main className="popup">
         <header className="popup-head">
-          <div className="brand">
-            <UnmumbleGirlIcon size={24} />
-            <h1 className="brand-name">Unmumble</h1>
-          </div>
+          <PopupBrand />
         </header>
 
-        <section className="section auth-gate" aria-label="Sign in required">
+        <section className="section auth-gate" aria-label={t("signInRequired")}>
           <p className="auth-gate-copy">
-            Sign in on unmumble.online to activate interactive subtitles, web text
-            translation, and one-click vocabulary saving.
+            {t("signInDescription")}
           </p>
           <div className="row">
             <button
@@ -144,13 +169,13 @@ export function PopupApp() {
                 void handleOpenUnmumbleLogin();
               }}
             >
-              Sign in on Unmumble
+              {t("signIn")}
             </button>
             <button
               type="button"
               className="icon-refresh"
-              aria-label="Check sign-in status"
-              title="I signed in — refresh"
+              aria-label={t("checkSignIn")}
+              title={t("refreshAfterSignIn")}
               onClick={() => {
                 void loadState();
               }}
@@ -166,15 +191,12 @@ export function PopupApp() {
   return (
     <main className="popup">
       <header className="popup-head">
-        <div className="brand">
-          <UnmumbleGirlIcon size={24} />
-          <h1 className="brand-name">Unmumble</h1>
-        </div>
+        <PopupBrand />
         <button
           type="button"
           role="switch"
           aria-checked={preferences.enabled}
-          aria-label="Enable Unmumble"
+          aria-label={t("enableUnmumble")}
           className={`switch${preferences.enabled ? " switch--on" : ""}`}
           onClick={() => {
             void updatePreferences({ enabled: !preferences.enabled });
@@ -187,12 +209,12 @@ export function PopupApp() {
       {currentHost || disabledSiteCount > 0 ? (
         <section
           className={`section${preferences.enabled ? "" : " section--disabled"}`}
-          aria-label="Site controls"
+          aria-label={t("siteControls")}
         >
           {currentHost ? (
             <div className="row">
               <span className="site-label-wrap">
-                <span className="label">This site</span>
+                <span className="label">{t("thisSite")}</span>
                 <span className="site-host" title={currentHost}>
                   {currentHost}
                 </span>
@@ -201,7 +223,7 @@ export function PopupApp() {
                 type="button"
                 role="switch"
                 aria-checked={isCurrentSiteEnabled}
-                aria-label={`Enable Unmumble on ${currentHost}`}
+                aria-label={t("enableOnSite", currentHost)}
                 className={`switch${isCurrentSiteEnabled ? " switch--on" : ""}`}
                 onClick={() => {
                   void updatePreferences({
@@ -220,8 +242,7 @@ export function PopupApp() {
           {disabledSiteCount > 0 ? (
             <div className="row">
               <span className="label">
-                Disabled on {disabledSiteCount}{" "}
-                {disabledSiteCount === 1 ? "site" : "sites"}
+                {t("disabledSites", disabledSiteCount)}
               </span>
               <button
                 type="button"
@@ -230,7 +251,7 @@ export function PopupApp() {
                   void updatePreferences({ disabledHosts: [] });
                 }}
               >
-                Enable all
+                {t("enableAll")}
               </button>
             </div>
           ) : null}
@@ -239,12 +260,12 @@ export function PopupApp() {
 
       <section
         className={`section${preferences.enabled ? "" : " section--disabled"}`}
-        aria-label="Subtitles"
+        aria-label={t("subtitles")}
       >
         <label className="field">
           <div className="row">
-            <span className="label">Size</span>
-            <span className="value">{preferences.subtitleFontSizePx}px</span>
+            <span className="label">{t("size")}</span>
+            <span className="value">{t("pixelSize", preferences.subtitleFontSizePx)}</span>
           </div>
           <input
             type="range"
@@ -263,10 +284,10 @@ export function PopupApp() {
 
         <label className="field">
           <div className="row">
-            <span className="label">Backdrop</span>
+            <span className="label">{t("backdrop")}</span>
             <span className="value">
               {preferences.subtitleBgOpacity === 0
-                ? "Off"
+                ? t("off")
                 : `${preferences.subtitleBgOpacity}%`}
             </span>
           </div>
@@ -286,8 +307,8 @@ export function PopupApp() {
         </label>
 
         <div className="row">
-          <span className="label">Color</span>
-          <div className="swatches" role="radiogroup" aria-label="Subtitle color">
+          <span className="label">{t("color")}</span>
+          <div className="swatches" role="radiogroup" aria-label={t("subtitleColor")}>
             {SUBTITLE_TEXT_COLORS.map((item) => {
               const active = preferences.subtitleTextColor === item.value;
               return (
@@ -296,8 +317,8 @@ export function PopupApp() {
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  aria-label={item.label}
-                  title={item.label}
+                  aria-label={t(item.labelKey)}
+                  title={t(item.labelKey)}
                   className={`swatch${active ? " swatch--active" : ""}`}
                   style={{ background: item.swatch }}
                   onClick={() => {
@@ -310,12 +331,12 @@ export function PopupApp() {
         </div>
 
         <div className="row">
-          <span className="label">Auto-pause on click</span>
+          <span className="label">{t("autoPause")}</span>
           <button
             type="button"
             role="switch"
             aria-checked={preferences.autoPauseOnSubtitleClick}
-            aria-label="Auto-pause on click"
+            aria-label={t("autoPause")}
             className={`switch${preferences.autoPauseOnSubtitleClick ? " switch--on" : ""}`}
             onClick={() => {
               void updatePreferences({
@@ -329,12 +350,12 @@ export function PopupApp() {
 
         {FEATURE_FLAGS.subtitleDragMove ? (
           <div className="row">
-            <span className="label">Freeze position</span>
+            <span className="label">{t("freezePosition")}</span>
             <button
               type="button"
               role="switch"
               aria-checked={preferences.subtitlePositionFrozen}
-              aria-label="Freeze subtitle position"
+              aria-label={t("freezeSubtitlePosition")}
               className={`switch${preferences.subtitlePositionFrozen ? " switch--on" : ""}`}
               onClick={() => {
                 void updatePreferences({
@@ -349,7 +370,7 @@ export function PopupApp() {
 
         {hasCustomSubtitleLayout(preferences) ? (
           <div className="row">
-            <span className="label">Position &amp; width</span>
+            <span className="label">{t("positionAndWidth")}</span>
             <button
               type="button"
               className="link-btn link-btn--accent"
@@ -361,18 +382,18 @@ export function PopupApp() {
                 });
               }}
             >
-              Reset
+              {t("reset")}
             </button>
           </div>
         ) : null}
       </section>
 
-      <section className="section" aria-label="Translation">
+      <section className="section" aria-label={t("translation")}>
         <div className="row">
-          <span className="label">Translate to</span>
+          <span className="label">{t("translateTo")}</span>
           <select
             className="select"
-            aria-label="Target language"
+            aria-label={t("targetLanguage")}
             value={preferences.targetLanguage}
             onChange={(event) => {
               void updatePreferences({
@@ -382,7 +403,7 @@ export function PopupApp() {
           >
             {SUPPORTED_TARGET_LANGUAGES.map((lang) => (
               <option key={lang.code} value={lang.code}>
-                {lang.label}
+                {t(lang.labelKey)}
               </option>
             ))}
           </select>
@@ -393,8 +414,8 @@ export function PopupApp() {
             <input
               type="password"
               className="input"
-              aria-label="Custom DeepL API key"
-              placeholder="Custom DeepL API key"
+              aria-label={t("deepLApiKey")}
+              placeholder={t("deepLApiKey")}
               value={keyInput}
               onChange={(event) => setKeyInput(event.target.value)}
             />
@@ -406,12 +427,12 @@ export function PopupApp() {
                 void handleSaveDeepLKey();
               }}
             >
-              Save
+              {t("save")}
             </button>
             <button
               type="button"
               className="link-btn"
-              aria-label="Cancel"
+              aria-label={t("cancel")}
               onClick={() => {
                 setEditingKey(false);
                 setKeyInput("");
@@ -424,7 +445,7 @@ export function PopupApp() {
           <div className="row">
             <span className="status-inline">
               <span className="dot dot--ok" />
-              <span className="label">Custom DeepL key</span>
+              <span className="label">{t("customDeepLKey")}</span>
             </span>
             <span className="inline-actions">
               <button
@@ -432,7 +453,7 @@ export function PopupApp() {
                 className="link-btn"
                 onClick={() => setEditingKey(true)}
               >
-                Change
+                {t("change")}
               </button>
               <button
                 type="button"
@@ -441,7 +462,7 @@ export function PopupApp() {
                   void handleDeleteDeepLKey();
                 }}
               >
-                Use default
+                {t("useDefault")}
               </button>
             </span>
           </div>
@@ -449,31 +470,31 @@ export function PopupApp() {
           <div className="row">
             <span className="status-inline">
               <span className="dot dot--ok" />
-              <span className="label">Unmumble translator</span>
+              <span className="label">{t("translator")}</span>
             </span>
             <button
               type="button"
               className="link-btn"
-              title="Optional: use your own DeepL API key instead of Unmumble's built-in translator"
+              title={t("customKeyHelp")}
               onClick={() => setEditingKey(true)}
             >
-              Custom key
+              {t("customKey")}
             </button>
           </div>
         )}
       </section>
 
-      <section className="section" aria-label="Account">
-        {loading ? (
-          <span className="label">Checking Unmumble…</span>
-        ) : unmumbleUser ? (
+      <section className="section" aria-label={t("account")}>
+        {loading || !unmumbleUser ? (
+          <span className="label">{t("checkingAccount")}</span>
+        ) : (
           <div className="row">
             <span className="status-inline">
               <span className="dot dot--ok" />
               <button
                 type="button"
                 className="account-link"
-                title="Open Unmumble library"
+                title={t("openLibrary")}
                 onClick={() => {
                   void handleOpenUnmumbleLibrary();
                 }}
@@ -484,31 +505,8 @@ export function PopupApp() {
             <button
               type="button"
               className="icon-refresh"
-              aria-label="Refresh account status"
-              title="Refresh"
-              onClick={() => {
-                void loadState();
-              }}
-            >
-              ↻
-            </button>
-          </div>
-        ) : (
-          <div className="row">
-            <button
-              type="button"
-              className="btn-cta"
-              onClick={() => {
-                void handleOpenUnmumbleLogin();
-              }}
-            >
-              Sign in on Unmumble
-            </button>
-            <button
-              type="button"
-              className="icon-refresh"
-              aria-label="Refresh account status"
-              title="Refresh"
+              aria-label={t("refreshAccount")}
+              title={t("refresh")}
               onClick={() => {
                 void loadState();
               }}
@@ -522,13 +520,13 @@ export function PopupApp() {
       <footer className="footer">
         <span>
           <kbd>←</kbd>
-          <kbd>→</kbd> phrase
+          <kbd>→</kbd> {t("shortcutPhrase")}
         </span>
         <span>
-          <kbd>R</kbd> repeat
+          <kbd>R</kbd> {t("shortcutRepeat")}
         </span>
         <span>
-          <kbd>S</kbd> subs
+          <kbd>S</kbd> {t("shortcutSubtitles")}
         </span>
       </footer>
     </main>
