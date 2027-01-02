@@ -1,18 +1,28 @@
+import { t } from "../shared/i18n";
 import type { PageSelectionRequest } from "../shared/messages";
 import { extractNormalizedHost } from "../shared/site-access";
 
 const MENU_ID = "unmumble-translate-selection";
 
+function createSelectionMenu() {
+  chrome.contextMenus.create({
+    id: MENU_ID,
+    title: t("translateSelection"),
+    contexts: ["selection"],
+    documentUrlPatterns: ["https://*/*", "http://*/*"],
+  });
+}
+
 export function registerSelectionMenu(): void {
   // Chrome persists the item across service worker restarts.
   chrome.runtime.onInstalled.addListener(({ reason }) => {
-    if (reason !== "install" && reason !== "update") return;
-    chrome.contextMenus.create({
-      id: MENU_ID,
-      title: "Translate with Unmumble",
-      contexts: ["selection"],
-      documentUrlPatterns: ["https://*/*", "http://*/*"],
-    });
+    if (reason === "install" || reason === "update") createSelectionMenu();
+  });
+
+  // Refresh the persisted title after a browser language change.
+  chrome.runtime.onStartup.addListener(() => {
+    void chrome.contextMenus.update(MENU_ID, { title: t("translateSelection") })
+      .catch(createSelectionMenu);
   });
 
   chrome.contextMenus.onClicked.addListener((info, tab) => {

@@ -1,12 +1,12 @@
 // The built-in /api/translate route measures UTF-16 code units after whitespace cleanup.
-const TRANSLATION_LIMIT = 500;
+export const TRANSLATION_LIMIT = 500;
 const PHRASE_LIMIT = 240;
 const MEANING_LIMIT = 1000;
 
-export function vocabularyLimitMessage(term: string, translation: string): string | null {
-  if (term.length > PHRASE_LIMIT) return `To save a phrase, select up to ${PHRASE_LIMIT} characters.`;
+export function vocabularyLimit(term: string, translation: string) {
+  if (term.length > PHRASE_LIMIT) return { field: "phrase", limit: PHRASE_LIMIT } as const;
   if (translation.trim().replace(/\s+/g, " ").length > MEANING_LIMIT) {
-    return `To save, shorten the translation to ${MEANING_LIMIT} characters.`;
+    return { field: "translation", limit: MEANING_LIMIT } as const;
   }
   return null;
 }

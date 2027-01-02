@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { t } from "../../shared/i18n";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { clampNumber } from "../../domain/media/time-format";
 import { normalizeLookupTerm } from "../../domain/subtitles/tokenize";
-import { vocabularyLimitMessage } from "../../domain/translation/page-text";
+import { vocabularyLimit } from "../../domain/translation/page-text";
 import type { TextHighlightRange } from "../../domain/translation/segment-alignment";
 import { normalizeHighlightRanges } from "../../domain/translation/xml-span";
 import {
@@ -61,12 +62,24 @@ function placePopover(anchor: SelectionAnchor, page: boolean) {
   const width = window.innerWidth;
   const margin = Math.min(180, width / 2);
   const left = clampNumber(anchor.left + anchor.width / 2, margin, width - margin);
-  if (!page) return { left, top: Math.max(190, anchor.top) };
 
   const height = window.innerHeight;
   const bottom = anchor.top + anchor.height;
   const gap = 14; // Matches the popover transform.
   const inset = 12;
+  if (!page) {
+    // Keep the entire cue clear, even when the translation grows after loading.
+    const above = anchor.top - gap - inset;
+    const belowSpace = height - bottom - gap - inset;
+    const below = above < 150 && belowSpace > above;
+    return {
+      left,
+      top: below ? bottom : anchor.top,
+      maxHeight: Math.max(0, below ? belowSpace : above),
+      below,
+    };
+  }
+
   const preferredHeight = 250;
   const below = anchor.top < preferredHeight + gap + inset && height - bottom > anchor.top;
   // Leave space for the panel even when a multi-line selection fills the viewport.
@@ -78,6 +91,52 @@ function placePopover(anchor: SelectionAnchor, page: boolean) {
   return { left, top: below ? height - offset : offset, maxHeight, below };
 }
 
+function usePopoverPosition(anchor: ActiveLookupState["anchor"], page: boolean) {
+  const panel = useRef<HTMLElement>(null);
+
+  const update = useCallback(() => {
+    const el = panel.current;
+    const rect = "current" in anchor ? anchor.current?.getBoundingClientRect() : anchor;
+    if (!el || !rect) return;
+    const { below, ...position } = placePopover(rect, page);
+    let { left, top, maxHeight } = position;
+
+    // A transformed player becomes the containing block for fixed descendants.
+    const parent = el.offsetParent;
+    if (parent instanceof HTMLElement) {
+      const bounds = parent.getBoundingClientRect();
+      const scaleX = parent.offsetWidth ? bounds.width / parent.offsetWidth : 1;
+      const scaleY = parent.offsetHeight ? bounds.height / parent.offsetHeight : 1;
+      if (!scaleX || !scaleY) return;
+      left = (left - bounds.left) / scaleX + parent.scrollLeft - parent.clientLeft;
+      top = (top - bounds.top) / scaleY + parent.scrollTop - parent.clientTop;
+      maxHeight /= scaleY;
+    }
+
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.maxHeight = `${maxHeight}px`;
+    el.classList.toggle("um-popover--below", below);
+  }, [anchor, page]);
+
+  // A drag changes the box position without necessarily changing its size.
+  useLayoutEffect(update);
+  useLayoutEffect(() => {
+    if (!("current" in anchor)) return;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    if (anchor.current) observer?.observe(anchor.current);
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [anchor, update]);
+
+  return panel;
+}
+
 function VocabularyButton({ lookup, onToggleVocabulary }: Pick<LookupPopoverProps, "lookup" | "onToggleVocabulary">) {
   const [previewRemoval, setPreviewRemoval] = useState(false);
   const status = lookup.unmumbleStatus;
@@ -86,8 +145,8 @@ function VocabularyButton({ lookup, onToggleVocabulary }: Pick<LookupPopoverProp
   const removing = status === "removing";
   const pending = removing || status === "saving";
   const showTrash = removing || (canUndo && previewRemoval);
-  const saveLabel = status === "partial" ? "Save separately in Unmumble" : "Save to Unmumble";
-  const label = canUndo || removing ? "Undo save to Unmumble" : saved ? "Saved to Unmumble" : saveLabel;
+  const saveLabel = status === "partial" ? t("saveSeparately") : t("saveToUnmumble");
+  const label = canUndo || removing ? t("undoSave") : saved ? t("saved") : saveLabel;
 
   return (
     <div className="um-vocabulary-action">
@@ -117,10 +176,10 @@ function VocabularyButton({ lookup, onToggleVocabulary }: Pick<LookupPopoverProp
       >
         {showTrash ? <RemoveCardIcon /> : saved ? <SavedCheckIcon /> : <BookPlusSaveIcon />}
         <UnmumbleGirlIcon size={22} />
-        {canUndo ? <span>Undo</span> : null}
+        {canUndo ? <span>{t("undo")}</span> : null}
       </button>
       <span className="um-card-feedback" role="status">
-        {removing ? "Removing…" : status === "removed" ? "Removed" : null}
+        {removing ? t("removing") : status === "removed" ? t("removed") : null}
       </span>
     </div>
   );
@@ -205,8 +264,8 @@ export function LookupPopover({
   };
 
   const isPage = lookup.mode === "page";
-  const { below, ...position } = placePopover(lookup.anchor, isPage);
-  const limitMessage = vocabularyLimitMessage(lookup.term, lookup.translation);
+  const panelRef = usePopoverPosition(lookup.anchor, isPage);
+  const limit = vocabularyLimit(lookup.term, lookup.translation);
   const isWholeLineSelected =
     isPage || isFullLineMode ||
     normalizeLookupTerm(lookup.term).toLowerCase() ===
@@ -218,11 +277,10 @@ export function LookupPopover({
         "um-popover",
         isFullLineMode && "um-popover--full-line",
         isPage && "um-popover--page",
-        below && "um-popover--below",
       ].filter(Boolean).join(" ")}
       role="dialog"
-      aria-label="Translation and Unmumble vocabulary"
-      style={position}
+      aria-label={t("translationDialog")}
+      ref={panelRef}
     >
       <div className="um-popover-head">
         <div className="um-term-wrap">
@@ -234,9 +292,9 @@ export function LookupPopover({
               <button
                 type="button"
                 className={`um-speak-btn${isSpeaking ? " um-speak-btn--speaking" : ""}`}
-                aria-label={isSpeaking ? "Stop pronunciation" : `Pronounce ${lookup.term}`}
+                aria-label={isSpeaking ? t("stopPronunciation") : t("pronounceTerm", lookup.term)}
                 aria-pressed={isSpeaking}
-                title={isSpeaking ? "Stop pronunciation" : "Pronounce"}
+                title={isSpeaking ? t("stopPronunciation") : t("pronounce")}
                 onClick={handleToggleSpeak}
               >
                 <SpeakerIcon size={16} />
@@ -244,13 +302,13 @@ export function LookupPopover({
             ) : null}
           </div>
           {lookup.unmumbleStatus === "partial" ? (
-            <span className="um-existing-label">Partial match</span>
+            <span className="um-existing-label">{t("partialMatch")}</span>
           ) : null}
         </div>
         <button
           type="button"
           className="um-close-btn"
-          aria-label="Close"
+          aria-label={t("close")}
           onClick={() => {
             stopSpeaking();
             onClose();
@@ -261,11 +319,11 @@ export function LookupPopover({
       </div>
 
       {lookup.translationStatus === "loading" ? (
-        <p className="um-status-text">Translating…</p>
+        <p className="um-status-text">{t("translating")}</p>
       ) : lookup.translationStatus === "error" ? (
         <div>
           <p className="um-status-text um-status-text--error">
-            {lookup.translationError?.message ?? "Translation failed."}
+            {lookup.translationError?.message ?? t("translationFailed")}
           </p>
           {lookup.translationError?.code !== "not_configured" &&
           lookup.translationError?.code !== "unauthorized" ? (
@@ -275,7 +333,7 @@ export function LookupPopover({
               style={{ marginTop: "8px" }}
               onClick={onRetryTranslation}
             >
-              Retry
+              {t("retry")}
             </button>
           ) : null}
         </div>
@@ -284,7 +342,7 @@ export function LookupPopover({
       {lookup.translationStatus === "ready" || lookup.translation.length > 0 ? (
         <div
           className={hasTranslationHighlight ? "um-translation-field" : undefined}
-          title={hasTranslationHighlight ? "Highlighted part matches the on-screen subtitle" : undefined}
+          title={hasTranslationHighlight ? t("highlightHint") : undefined}
         >
           {hasTranslationHighlight ? (
             <div className="um-translation-backdrop" aria-hidden="true">
@@ -296,7 +354,7 @@ export function LookupPopover({
             ref={translationTextareaRef}
             rows={1}
             className={`um-translation-input${hasTranslationHighlight ? " um-translation-input--layered" : ""}`}
-            aria-label="Editable translation"
+            aria-label={t("editableTranslation")}
             readOnly={lookup.unmumbleStatus === "saving" || lookup.unmumbleStatus === "removing"}
             value={lookup.translation}
             onChange={(event) => onChangeTranslation(event.target.value)}
@@ -306,14 +364,14 @@ export function LookupPopover({
                 event.currentTarget.blur();
               }
             }}
-            placeholder="Translation"
+            placeholder={t("translation")}
           />
         </div>
       ) : null}
 
       {lookup.lineTranslationStatus === "loading" ? (
         <p className="um-line-translation um-line-translation--muted">
-          Translating line…
+          {t("translatingLine")}
         </p>
       ) : lookup.lineTranslationStatus === "ready" ? (
         <p className="um-line-translation">
@@ -324,7 +382,7 @@ export function LookupPopover({
         </p>
       ) : lookup.lineTranslationStatus === "error" ? (
         <p className="um-line-translation um-status-text--error">
-          {lookup.lineTranslationError ?? "Could not translate line."}
+          {lookup.lineTranslationError ?? t("lineFailed")}
         </p>
       ) : null}
 
@@ -336,10 +394,12 @@ export function LookupPopover({
             onClick={onOpenUnmumbleLogin}
           >
             <UnmumbleGirlIcon size={20} />
-            <span>Sign in on Unmumble</span>
+            <span>{t("signIn")}</span>
           </button>
-        ) : limitMessage ? (
-          <span className="um-status-text">{limitMessage}</span>
+        ) : limit ? (
+          <span className="um-status-text">
+            {t(limit.field === "phrase" ? "phraseLimit" : "meaningLimit", limit.limit)}
+          </span>
         ) : (
           <VocabularyButton lookup={lookup} onToggleVocabulary={onToggleVocabulary} />
         )}
@@ -350,7 +410,7 @@ export function LookupPopover({
             className="um-inline-link"
             onClick={onTranslateLine}
           >
-            Translate line
+            {t("translateLine")}
           </button>
         ) : null}
       </div>

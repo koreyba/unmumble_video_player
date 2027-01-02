@@ -20,3 +20,17 @@ it.each(["en", "uk", "ru"])("resolves the store metadata for %s", locale => {
     if (limit) expect(value.length).toBeLessThanOrEqual(limit);
   }
 });
+
+it.each(["en", "uk", "ru"])("keeps all UI messages and substitutions in sync for %s", locale => {
+  const english = read("_locales/en/messages.json");
+  const messages = read(`_locales/${locale}/messages.json`);
+  expect(messages.uiLanguage.message).toBe(locale);
+  expect(Object.keys(messages).sort()).toEqual(Object.keys(english).sort());
+  for (const [key, { message, placeholders }] of Object.entries(messages)) {
+    expect(message, key).toMatch(/\S/);
+    expect(placeholders, key).toEqual(english[key].placeholders);
+    expect(message.match(/\$\w+\$/g) ?? [], key).toEqual(
+      Object.keys(placeholders ?? {}).map(name => `$${name}$`),
+    );
+  }
+});

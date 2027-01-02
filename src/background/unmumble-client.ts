@@ -1,3 +1,5 @@
+import { TRANSLATION_LIMIT } from "../domain/translation/page-text";
+import { t } from "../shared/i18n";
 import type {
   UndoSaveInput,
   SaveVocabularyInput,
@@ -36,7 +38,7 @@ function phrasePair(term: string, translation: string) {
   const cleanText = term.trim().replace(/\s+/g, " ");
   const cleanTranslation = translation.trim().replace(/\s+/g, " ");
   if (!cleanText || !cleanTranslation) {
-    throw new UnmumbleClientError("validation", "Enter a phrase and a translation.");
+    throw new UnmumbleClientError("validation", t("enterPhrase"));
   }
   return { text: cleanText, translation: cleanTranslation };
 }
@@ -46,12 +48,10 @@ interface CreatePhraseApiResponse {
   readonly translation?: unknown;
   readonly created?: unknown;
   readonly updated_at?: unknown;
-  readonly error?: unknown;
 }
 
 interface TranslateApiResponse {
   readonly translation?: unknown;
-  readonly error?: unknown;
 }
 
 export class UnmumbleClient implements VocabularyProvider {
@@ -73,7 +73,7 @@ export class UnmumbleClient implements VocabularyProvider {
     if (!response.ok) {
       throw new UnmumbleClientError(
         "upstream",
-        `Could not check Unmumble account (HTTP ${response.status}).`,
+        t("accountError", response.status),
       );
     }
 
@@ -100,21 +100,21 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401 || response.status === 403) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in on unmumble.online to connect your vocabulary.",
+        t("signInForVocabulary"),
       );
     }
 
     if (!response.ok) {
       throw new UnmumbleClientError(
         "upstream",
-        `Could not check your vocabulary (HTTP ${response.status}).`,
+        t("vocabularyError", response.status),
       );
     }
 
     const payload = (await response.json().catch(() => null)) as { match?: unknown } | null;
     const match = payload?.match;
     if (match !== "saved" && match !== "partial" && match !== "none") {
-      throw new UnmumbleClientError("upstream", "Could not verify this translation.");
+      throw new UnmumbleClientError("upstream", t("verifyTranslationError"));
     }
     return match;
   }
@@ -137,21 +137,20 @@ export class UnmumbleClient implements VocabularyProvider {
     if (response.status === 401 || response.status === 403) {
       throw new UnmumbleClientError(
         "unauthorized",
-        "Sign in on unmumble.online to save words.",
+        t("signInToSave"),
       );
     }
 
     const payload = (await response.json().catch(() => null)) as CreatePhraseApiResponse | null;
     if (!response.ok) {
-      const msg =
-        typeof payload?.error === "string" && payload.error.trim().length > 0
-          ? payload.error
-          : `Could not save phrase to Unmumble (HTTP ${response.status}).`;
-      throw new UnmumbleClientError("upstream", msg);
+      throw new UnmumbleClientError(
+        "upstream",
+        response.status === 409 ? t("cardChanged") : t("saveError", response.status),
+      );
     }
 
     if (typeof payload?.id !== "string" || !payload.id.trim()) {
-      throw new UnmumbleClientError("upstream", "Unmumble did not confirm the save.");
+      throw new UnmumbleClientError("upstream", t("saveUnconfirmed"));
     }
     return {
       status: payload.created === true ? "added" : "existing",
@@ -165,7 +164,7 @@ export class UnmumbleClient implements VocabularyProvider {
   async undoSave(input: UndoSaveInput): Promise<void> {
     const { phraseId, accountId, updatedAt } = input;
     if (!phraseId?.trim() || !accountId?.trim() || !updatedAt?.trim()) {
-      throw new UnmumbleClientError("validation", "Could not verify the new card.");
+      throw new UnmumbleClientError("validation", t("verifyCardError"));
     }
 
     // Catalog IDs can be shared across accounts. Only undo this exact save.
@@ -180,23 +179,23 @@ export class UnmumbleClient implements VocabularyProvider {
       card.text.toLowerCase() !== pair.text.normalize("NFC").toLowerCase() ||
       card.translation !== pair.translation
     ) {
-      throw new UnmumbleClientError("validation", "The card or account changed. Check your Unmumble vocabulary.");
+      throw new UnmumbleClientError("validation", t("cardChanged"));
     }
 
     const deleted = await this.removalRequest(url, { method: "DELETE" });
     if (deleted.ok !== true) {
-      throw new UnmumbleClientError("upstream", "Unmumble did not confirm removal. Reopen the translation to check.");
+      throw new UnmumbleClientError("upstream", t("removeUnconfirmed"));
     }
   }
 
   private async removalRequest(url: string, init: RequestInit): Promise<Record<string, unknown>> {
     const response = await this.request(url, init);
     if (response.status === 401 || response.status === 403) {
-      throw new UnmumbleClientError("unauthorized", "Sign in on unmumble.online to remove words.");
+      throw new UnmumbleClientError("unauthorized", t("signInToRemove"));
     }
     const data: unknown = await response.json().catch(() => null);
     if (!response.ok || !data || typeof data !== "object") {
-      throw new UnmumbleClientError("upstream", "Could not remove this translation. Check your Unmumble vocabulary.");
+      throw new UnmumbleClientError("upstream", t("removeError"));
     }
     return data as Record<string, unknown>;
   }
@@ -206,7 +205,7 @@ export class UnmumbleClient implements VocabularyProvider {
     const context = input.context.trim().replace(/\s+/g, " ").slice(0, 1000);
 
     if (!text) {
-      throw new UnmumbleClientError("validation", "Select a word or phrase to translate.");
+      throw new UnmumbleClientError("validation", t("selectText"));
     }
 
     const response = await this.request(`${UNMUMBLE_ORIGIN}/api/translate`, {
@@ -224,42 +223,25 @@ export class UnmumbleClient implements VocabularyProvider {
     const payload = (await response.json().catch(() => null)) as TranslateApiResponse | null;
 
     if (response.status === 401) {
-      throw new UnmumbleClientError(
-        "unauthorized",
-        "Sign in on unmumble.online to translate text.",
-      );
+      throw new UnmumbleClientError("unauthorized", t("signInToTranslate"));
     }
-
     if (response.status === 403) {
-      throw new UnmumbleClientError(
-        "upstream",
-        typeof payload?.error === "string" && payload.error.trim().length > 0
-          ? payload.error
-          : "Translation request was blocked by unmumble.online.",
-      );
+      throw new UnmumbleClientError("upstream", t("translationBlocked"));
     }
-
     if (response.status === 503) {
-      throw new UnmumbleClientError(
-        "not_configured",
-        typeof payload?.error === "string" && payload.error.trim().length > 0
-          ? payload.error
-          : "Translation is not configured on unmumble.online yet.",
-      );
+      throw new UnmumbleClientError("not_configured", t("translationUnavailable"));
     }
-
+    if (response.status === 400 && text.length > TRANSLATION_LIMIT) {
+      throw new UnmumbleClientError("validation", t("translationLimit", TRANSLATION_LIMIT));
+    }
     if (!response.ok) {
-      const msg =
-        typeof payload?.error === "string" && payload.error.trim().length > 0
-          ? payload.error
-          : `Could not translate via Unmumble (HTTP ${response.status}).`;
-      throw new UnmumbleClientError("upstream", msg);
+      throw new UnmumbleClientError("upstream", t("translateError", response.status));
     }
 
     const translated =
       typeof payload?.translation === "string" ? payload.translation.trim() : "";
     if (!translated) {
-      throw new UnmumbleClientError("upstream", "Unmumble returned an empty translation.");
+      throw new UnmumbleClientError("upstream", t("unmumbleEmpty"));
     }
 
     return translated;
@@ -280,8 +262,8 @@ export class UnmumbleClient implements VocabularyProvider {
       throw new UnmumbleClientError(
         "network",
         timedOut
-          ? "Unmumble request timed out. Try again."
-          : "Could not connect to unmumble.online.",
+          ? t("unmumbleTimeout")
+          : t("unmumbleUnavailable"),
       );
     } finally {
       clearTimeout(timeoutId);
