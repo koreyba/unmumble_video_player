@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/koreyba/unmumble_video_player/compare/v0.5.3...v0.6.0) (2027-01-02)
+
+
+### Features
+
+* **extension:** localize the UI, link to Unmumble and keep translations clear of subtitles ([#22](https://github.com/koreyba/unmumble_video_player/issues/22)) ([bf1f274](https://github.com/koreyba/unmumble_video_player/commit/bf1f274c791414e4a62628e79c11dc1ccdd85064))
+
 ## [0.5.3](https://github.com/koreyba/unmumble_video_player/compare/v0.5.2...v0.5.3) (2027-01-01)
 
 
